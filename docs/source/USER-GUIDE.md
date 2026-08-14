@@ -11,7 +11,7 @@ XChemAlign(XCA) is a small suite of tools for preparing PDB models for loading i
 
 ## Getting started
 
-XCA is typically run on the Diamond file system. If you have user access you can run this in a terminal either on site using a workstation, or remotely via NoMachine. To install and use NoMachine follw the [instructions here]{https://www.diamond.ac.uk/Users/Experiment-at-Diamond/IT-User-Guide/Not-at-DLS/Nomachine.html}.
+XCA is typically run on the Diamond file system. If you have user access you can run this in a terminal either on site using a workstation, or remotely via NoMachine. To install and use NoMachine follw the [instructions here](https://www.diamond.ac.uk/Users/Experiment-at-Diamond/IT-User-Guide/Not-at-DLS/Nomachine.html).
 
 There are a few specific steps to get XCA up and running:
 1. [**Enable**](#enabling-the-xchemalign-environment) the XChemAlign environment
@@ -50,7 +50,7 @@ conda activate /dls/science/groups/i04-1/software/xchem-align/env_xchem_align
 
 ## 2. Declaring things
 
-### 2.1 Directory structure
+### 2.1. Directory structure
 
 For XCA tools to run correctly they require a specific directory structure. To enable this, we recommend you run `collator` to create the structure automatically.
 
@@ -96,7 +96,7 @@ working-directory / upload-current
                               / assemblies.yaml
 ```
 
-**NOTE**: `v3` in `upload-v3` indicates the major version of XCA that is being used. Starting in Dec 2024, XCA implemented a more formal approach to versioning and the data that it generates. XCA handles all of this automatically. If you think you're experiencing versioning issues please [read this extra information](#version-of-the-code).
+> **Note**: `v3` in `upload-v3` indicates the major version of XCA that is being used. Starting in Dec 2024, XCA implemented a more formal approach to versioning and the data that it generates. XCA handles all of this automatically. If you think you're experiencing versioning issues please [read this extra information](#version-of-the-code).
 
 ### 2.2. The Config YAML
 
@@ -153,13 +153,13 @@ inputs:                                        # The datasources to collate
 extra_files_dir: path/to/extra_files           # Optional. This directory is where your extra files are located. Defaults to extra_files in the current version directory
 ```
 
-This example YAML file can be downloaded [here]. A blank version can be downloaded [here]. Any datasets you specify in the `config.yaml`, including as references in `ref_datasets` must be found in one of the directories specified in `inputs`.
+Any datasets you specify in the `config.yaml`, including as references in `ref_datasets` must be found in one of the directories specified in `inputs`.
 
 Working with YAML files can be difficult at first. Free tools such as [yamlchecker.com](https://yamlchecker.com) may help you learn and check the syntax.
 
 Below further explains some of the `config.yaml` fields. If You're having issues please the team via [Slack](https://xchem-workspace.slack.com/archives/C02RCMA6S0Z)
 
-#### Data types
+#### 2.2.1. Data types
 
 There are two types of data inputs that can be specified for XCA, `model_building` and `manual`
 
@@ -183,10 +183,8 @@ Also, this status is considered so that crystals in previous upload versions can
 
 * 7 - Analysed & Rejected
 
-Note that status 7 is always fetched so that deprecated entries can be identified. You do not need to specify it if
-you are using a `statuses` section as described above.
-
-There was previously a mechanism to manually override the status of any crystal. This feature has now been removed.
+> **Note**: status 7 is always fetched so that deprecated entries can be identified. You do not need to specify it if
+you are using a `statuses` section as described above. There was previously a mechanism to manually override the status of any crystal. This feature has now been removed.
 Instead you should set the status in SoakDB to `7 - Analysed & Rejected`.
 
 ##### manual
@@ -212,11 +210,11 @@ For instance, if your directory contains this:
 then 2 crystals will be processed and given the names 1ABC and 5XYZ. The second will not have a MTZ file and the file
 `random.txt` and any subdirectories are ignored.
 
-**NOTE**: currently the ligand name in the PDB MUST be LIG, even if it is something different in the downloaded files.
+> **Note**: currently the ligand name in the PDB MUST be LIG, even if it is something different in the downloaded files.
 So, currently, the ligand in the PDB file must be renamed to LIG (do not rename it in the CIF file). We expect to remove
 this limitation soon.
 
-#### Code Prefix
+#### 2.2.2. Code Prefix
 
 `code_prefix` and `code_prefix_tooltip` are fields that allow you to distinguish this uploaded dataset.
 For example you may use `code_prefix` to specify a crystal construct. `code_prefix_tooltip` should be a string
@@ -224,7 +222,7 @@ explaining the meaning of the prefix, this will be displayed in Fragalysis.
 `code_prefix` is necessary for inputs or type `model_building`, but can be an empty string: `""`.
 For inputs of type `manual` it is not needed as the names of the PDB files are used for display in Fragalysis.
 
-#### Covalent ligands
+#### 2.2.3. Covalent ligands
 
 The Fragalysis UI uses different molecules for displaying the protein and the ligand. This means it cannot render the
 bond for a covalent ligand. As a workaround for this XCA tag 2.1.7 (October 2024) introduced a feature where the
@@ -251,7 +249,7 @@ IMPORTANT: to enable this covalent ligand functionality you need to add this to 
 covalent: true
 ```
 
-#### Sequence information
+#### 2.2.4. Sequence information
 
 In order to generate files for PDB deposition we need to specify the protein sequences.
 For each `type: model_building` section you must define the protein sequence information using a section like this:
@@ -272,7 +270,7 @@ you only need to define the `default` and that will be used for all. If some seq
 multiple chains (see below) then you will need to define and appropriate `variant` and state which crystals correspond
 to that variant. 
 
-**NOTE** If you only have one sequence with no variants, all lines to do with variants should be deleted as opposed to left blank.
+> **Note**: If you only have one sequence with no variants, all lines to do with variants should be deleted as opposed to left blank.
 
 The title of the FASTA record is used to define:
 1. the entity ID
@@ -307,7 +305,7 @@ If this information is found and is valid the sequences will be used:
 2. (at a later phase) in adding SEQRES records to the crystallographic and aligned files used by Fragalysis
 
 
-#### Extra files
+#### 2.2.5. Extra files
 
 There is support for adding arbitrary extra files to the upload. These files are not used by Fragalysis but
 will be added to any downloads from Fragalysis.
@@ -342,35 +340,20 @@ first column being the crystal name.
 We expect that a future version of Fragalysis will make these additional identifiers (compound aliases) visible in the
 UI. For now, they just appear in the downloaded files.
 
-#### Forcing structures into an upload
-
-By default the collator decides each crystal's status by comparing the SHA256 of its PDB file against the previous
-version: if the PDB is unchanged the crystal is marked `unchanged` and is left out of the next upload (it keeps its
-previous version in Fragalysis and is not re-aligned).
-
-Sometimes something that matters changes without the PDB file changing — for example an edit to `assemblies.yaml`. In
-that situation you can force all otherwise-`unchanged` crystals to `superseded` status for a single run so that they are
-re-processed and included in the next upload:
-
-```
-python -m xchemalign.collator -d <working_dir> --force-superseded
-```
-
-This flag applies only to the run in which it is given. Crystals that are `new` remain `new`, and crystals that have
-been rejected in soakDB remain `deprecated`.
-
 ### 2.3. The assemblies YAML
 
 The `assemblies.yaml` file tells XChemAlign how the protein chains in your crystal structures are organised into biological assemblies and how those assemblies occur in each crystal form.
 
-This information is used by XChemAlign when aligning structures from different crystal forms. In particular, it allows XChemAlign to distinguish between the **biological assembly** of a protein and the **individual copies** of that assembly present in a crystal structure, relative to a **reference pdb**.
+This information is used by XChemAlign when aligning structures from different crystal forms. In particular, it allows XChemAlign to distinguish between the **biological assembly** of a protein and the **individual copies** of that assembly present in a crystal structure, relative to a **reference pdb**. 
 
 An `assemblies.yaml` file contains two sections with a number of fields:
 - `assemblies` — defines the **biological assembly or assemblies** present within the data to be aligned
   - `reference` — a reference PDB structure 
-  - `biomol` — chain identifiers used within the biological assembly definition.
-  - `chains` — corresponding chain identifiers in the reference PDB structure.
+  - `biomol` — chain identifiers used within the biological assembly definition
+  - `chains` — corresponding chain identifiers in the reference PDB structure
 - `crystalforms` — defines the **crystal forms** being processed, **specifying which assemblies occur in a specific space group**
+
+> **Note**: As [mentioned above](#22-the-config-yaml), reference datasets must be specified in the `config.yaml` under `ref_datasets`, and must be found in one of the directories specified in `inputs`.
 
 #### 2.3.1. Example 1
 
@@ -399,13 +382,37 @@ crystalforms:
                 chains: A
 ```
 This `assemblies.yaml` describes the following:
-- `monomer` is the user-defined name given to the assembly containing chain `A`and has a reference structure `model_1`
+- `monomer` is the user-defined name given to the assembly containing chain `A` and has a reference structure `model_1`
 - `crystalform_1` is defined using the space group from reference structure `model_1`. It contains one `monomer` assembly, corresponding to `model_1` chain `A` 
 - `crystalform_2` is defined using the space group from reference structure `model_2`. It contains one `monomer` assembly, corresponding to `model_2` chain `A` 
 
-**NOTE**: the names `monomer`, `crystalform_1`, `crystalform_2` and `assembly_1` are user-defined identifiers. `model_*` corresponds directly to a reference PDB file. They can be changed to appropriate names for your project.
+> **Note**: the names `monomer`, `crystalform_1`, `crystalform_2` and `assembly_1` are user-defined identifiers. `model_*` corresponds directly to a reference PDB file. They can be changed to appropriate names for your project.
 
 #### 2.3.2. Example 2
+
+This next example YAML defines a protein that is a trimer, whereby the assembly contains more than one chain:
+
+<img src="_static/media/crystal_form_example_2.png" alt="lhs" width="400px" style="display:block; margin-left:auto; margin-right:auto;">
+
+```yaml
+assemblies:
+    trimer:
+        reference: model_3
+        biomol: A,B,C
+        chains: A,B,C
+crystalforms:
+    crystalform_1:
+        reference: model_3
+        assemblies:
+            trimer_assembly_A_B_C:
+                assembly: trimer
+                chains: A,B,C
+```
+This `assemblies.yaml` describes the following:
+- `trimer` is the user-defined name given to the assembly containing chains `A`,`B` and `C`, and has the reference structure `model_3`
+- `crystalform_1` is defined using space group from reference structure `model_3`. It contains one `trimer` assembly, corresponding to `model_3` chains `A`, `B` and `C`
+
+#### 2.3.3. Example 3
 
 The following example YAML defines a protein that is a monomer, occuring as either one or two copies in different crystal forms:
 
@@ -440,34 +447,12 @@ This `assemblies.yaml` describes the following:
 - `crystalform_1` is defined using the space group from reference structure `model_1`. It contains one `monomer` assembly, corresponding to `model_1` chain `A`
 - `crystalform_2` is defined using the space group from reference structure `model_2`. It contains two `monomer` assemblies, corresponding to `model_2` chains `A` and `B`
 
-#### 2.3.3. Example 3
-
-This next example YAML defines a protein that is a trimer, whereby the assembly contains more than one chain:
-
-<img src="_static/media/crystal_form_example_2.png" alt="lhs" width="400px" style="display:block; margin-left:auto; margin-right:auto;">
-
-```yaml
-assemblies:
-    trimer:
-        reference: model_3
-        biomol: A,B,C
-        chains: A,B,C
-crystalforms:
-    crystalform_1:
-        reference: model_3
-        assemblies:
-            trimer_assembly_A_B_C:
-                assembly: trimer
-                chains: A,B,C
-```
-This `assemblies.yaml` describes the following:
-- `trimer` is the user-defined name given to the assembly containing chains `A`,`B` and `C`, and has the reference structure `model_3`
-- `crystalform_1` is defined using space group from reference structure `model_3`. It contains one `trimer` assembly, corresponding to `model_3` chains `A`, `B` and `C`
+Despite there being two assemblies in `crystalform_2`, only a **single assembly** is needed as XCA will map chains `A` and `B` in `crystalform_2` onto chain `A` from the reference assembly `monomer`. 
 
 #### 2.3.4. Example 4
-This example YAML defines a protein that is a dimer, but crystallises as both a dimer with multiple crystal forms and a monomer with multiple crystal forms:
+This example YAML defines a protein that is a dimer with multiple crystal forms. The second crystal form has dimer `AB` inhibited byHere XCA can map to **two assemblies**:
 
-<img src="_static/media/crystal_form_example_3.png" alt="lhs" width="800px" style="display:block; margin-left:auto; margin-right:auto;">
+<img src="_static/media/crystal_form_example_5.png" alt="lhs" width="800px" style="display:block; margin-left:auto; margin-right:auto;">
 
 ```yaml
 assemblies:
@@ -475,10 +460,10 @@ assemblies:
         reference: model_4
         biomol: A,B
         chains: A,B
-    monomer:
-        reference: model_4
-        biomol: A
-        chains: A
+    dimer_inhibited:
+        reference: model_5
+        biomol: A,B,C
+        chains: A,B,C
 crystalforms:
     crystalform_1:
         reference: model_4
@@ -492,32 +477,20 @@ crystalforms:
             dimer_assembly_A_B:
                 assembly: dimer
                 chains: A,B
-            dimer_assembly_C_D:
-                assembly: dimer
-                chains: C,D
-    crystalform_3:
-        reference: model_6
-        assemblies:
-            monomer_assembly_A:
-                assembly: monomer
-                chains: A
-    crystalform_4:
-        reference: model_7
-        assemblies:
-            monomer_assembly_A:
-                assembly: monomer
-                chains: A
-            monomer_assembly_B:
-                assembly: monomer
-                chains: B
+            dimer_inhibited_assembly_C_D_A:
+                assembly: dimer_inhibited
+                chains: C,D,A
+            dimer_inhibited_assembly_E_F_B:
+                assembly: dimer_inhibited
+                chains: E,F,B
 ```
 This `assemblies.yaml` describes the following:
-- `dimer` is the user-defined name given to the assembly containing chains `A` and `B`, and has the reference structure `model_4`
-- `monomer` is the user-defined name given to the assembly containing chain `A`, also using the reference structure `model_4`
+- `dimer` is the user-defined name given to the assembly containing two chains `A` and `B`, and has the reference structure `model_4`
+- `dimer_inhibited` is the user-defined name given to the assembly containing three chains `A`, `B` and `C`, using the reference structure `model_5`
 - `crystalform_1` is defined using the space group from reference structure `model_4`. It contains one `dimer` assembly, corresponding to `model_4` chains `A` and `B`
-- `crystalform_2` is defined using the space group from reference structure `model_5`. It contains one `dimer` assembly, corresponding to `model_5` chains `C` and `D`
-- `crystalform_3` is defined using the space group from reference structure `model_6`. It contains one `monomer` assembly, corresponding to `model_6` chain `A`
-- `crystalform_4` is defined using the space group from reference structure `model_7`. It contains two `monomer` assemblies, corresponding to `model_7` chains `A` and `B`
+- `crystalform_2` is defined using the space group from reference structure `model_5`. It contains one `dimer` assembly, corresponding to `model_5` chains `A` and `B`. It also contains two `dimer_inhibited` assemblies. Here, dimer `CD` is inhibited by chain `A` in dimer `AB`, so corresponds to `model_5` chains `C`, `D`, `A`. Dimer `EF` is inhibited by chain `B` in dimer `AB`, so corresponds to `model_5` chains `B`, `E`, `F`. 
+
+By using **two assemblies**, XCA will map assemblies independently allowing different assembly definitions to be represented within the same crystal form. In this example, the `dimer` and `dimer_inhibited` crystal form assemblies are mapped to their corresponding reference chains in `model_5`, with two separate instances of the `dimer_inhibited` crystal form assembly, allowing XCA to account for different structural states or compositions within the same crystal form.
 
 ### 2.4. Minimal simple example.
 
@@ -536,32 +509,6 @@ Take a look at the two configuration files which are:
 * example-simple/wdir/assemblies.yaml
 
 You can run XChemAlign with this data using the instructions in the example-simple/README.txt file.
-
-TODO - create a more complex example.
-
-### 2.5. Validation of config.yaml and assemblies.yaml
-
-Since June 2025 functionality was added to check the structure of the `config.yaml` and `assemblies.yaml`.
-This happens when you run `collator` and checks their contents against what is expected and will throw an error if
-something strange is found.
-For instance, if the indentation is wrong, or a required property is not found.
-In most cases the correct action is to fix the offending file, but if you really think your files are valid then you
-can skip this validation by adding the `--no-validate-configs` to the collator command. But in doing so you will likely
-just get a later error because your configuration is incorrect.
-
-Once error you may see if using an old `config.yaml` is:
-`Additional properties are not allowed ('output_dir' was unexpected)`.
-This is because `output_dir` used to be a required property, but is no longer needed. The correct action is to remove
-it from your `config.yaml`.
-
-Another error you might see is:
-`'' is not of type 'array'` which is a little cryptic, but likely means that you have specified the
-`panddas_missing_ok` property, but not specified any entries in the list and it has not been specified
-correctly. The action is either to remove the `panddas_missing_ok` property or to set its value to an empty list like
-this:
-```
-panddas_missing_ok: []
-```
 
 ---
 
@@ -684,7 +631,7 @@ Once the job is running, you can safely log out using `exit`. The job will conti
 More information:  
 [Processing Data on the Cluster](https://www.diamond.ac.uk/Instruments/Mx/Common/Common-Manual/Data-Analysis/Processing-on-the-Cluster.html)
 
-**Note:** running jobs on the cluster may still take a long time—please be patient.
+> **Note:** running jobs on the cluster may still take a long time — please be patient.
 
 ---
 
@@ -692,13 +639,12 @@ More information:
 
 **Staging vs production: there are two live versions of Fragalysis. "Staging" is used for testing and is in constant development, therefore it may be buggier and/or have new features with respect to "production" which is the stable and public deployment. You should test if your upload works in staging, and verify that the data has been uploaded correctly before uploading to production. Data in staging is "at risk" as we may have to wipe the data occassionally for development reasons.**
 
-### First to log in to Fragalysis and authenticate and log in with your FedID:
+### 5.1. Uploading with the XCA uploader tool
+
+First to log in to Fragalysis and authenticate and log in with your FedID:
 
 * Staging: https://fragalysis.xchem.diamond.ac.uk/viewer/react/landing
 * Production: https://fragalysis.diamond.ac.uk/viewer/react/landing
-
-
-### Uploading with the XCA uploader tool
 
 The preferred way to upload data to Fragalysis is using the uploader tool in XChemAlign. Once you've logged in, you can obtain the authentication token from:
 
@@ -718,7 +664,7 @@ This will find the latest upload directory, compress it to a tarball, and then u
 python -m xchemalign.uploader -h
 ```
 
->   Note: You can only upload data against proposals that you are a member of.
+>   **Note**: You can only upload data against proposals that you are a member of.
     Fragalysis does this using an _Authenticator_ service that checks your membership
     using Diamond's proposal database. Fragalysis refers to _proposal numbers_ as
     **Target Access Strings** (TAS for short), which must consist of a proposal _code_,
@@ -730,7 +676,7 @@ python -m xchemalign.uploader -h
 
 [target access strings]: https://fragalysis.readthedocs.io/en/latest/api.html#target-access-strings
 
-### Uploading using the API endpoint
+### 5.2. Uploading using the API endpoint
 
 An alternative is to use the API endpoint directly. For this you need to generate the gzipped tar file and manually upload the data. Move into your version dir and run this command
 (updating it for the specific upload version and target name):
@@ -750,6 +696,23 @@ The gzipped tar file can then be uploaded to Fragalysis via:
 The target access string will be the name of your proposal in UAS/ISpyB. Any Fed ID with access to your proposal will be able to see your data. If you have a private/closed data set, this means only logged in users with access configured via UAS will see your target dataset.
 
 Attach the `.tgz` archive by clicking the 'Choose file' button. After clicking 'POST' you will see a URL which you can append to https://fragalysis.xchem.diamond.ac.uk/ (or https://fragalysis.diamond.ac.uk/ for production) to track the progress of the upload.
+
+### 5.3. Forcing structures into an upload
+
+By default the collator decides each crystal's status by comparing the SHA256 of its PDB file against the previous
+version: if the PDB is unchanged the crystal is marked `unchanged` and is left out of the next upload (it keeps its
+previous version in Fragalysis and is not re-aligned).
+
+Sometimes something that matters changes without the PDB file changing — for example an edit to `assemblies.yaml`. In
+that situation you can force all otherwise-`unchanged` crystals to `superseded` status for a single run so that they are
+re-processed and included in the next upload:
+
+```
+python -m xchemalign.collator -d <working_dir> --force-superseded
+```
+
+This flag applies only to the run in which it is given. Crystals that are `new` remain `new`, and crystals that have
+been rejected in soakDB remain `deprecated`.
 
 ## 6. Creating subsequent versions
 
@@ -954,7 +917,6 @@ The consequence of this particular warning is that you will not get ligand files
 Is that a concern? That's for you to decide. That's why it's a **warning** not an **error**.
 But to ignore it completely is an error on your part!
 
-
 ### Version of the code
 
 Starting in Dec 2024, XChemAlign implemented a more formal approach to versioning the data that it generates.
@@ -1061,9 +1023,34 @@ xca_git_info:
 This uniquely identifies the version of the code. Please report this if there is any doubt about the version being used.
 If you can't run `collator` then the same info can be generated using: `python -m xchemalign.repo_info`
 
-### Missing PanDDA Event Files Warning When You Have Event Maps
+### Validation of config.yaml and assemblies.yaml
 
-You may have missing datasets in your upload directory because the corresponding PanDDA event maps have not been found. The solution to this is to find the pandda_inspect_events.csv file corresponding to the PanDDA in which the structure was modelled and add it to the config.yaml.
+Since June 2025 functionality was added to check the structure of the `config.yaml` and `assemblies.yaml`.
+This happens when you run `collator` and checks their contents against what is expected and will throw an error if
+something strange is found.
+
+For instance, if the indentation is wrong, or a required property is not found.
+In most cases the correct action is to fix the offending file. If you think your files are valid then you
+can skip this validation by adding the `--no-validate-configs` to the collator command. In doing so you will likely
+just get a later error because your configuration is incorrect, so this is not strongly recommended for inexperienced users.
+
+Once error you may see if using an old `config.yaml` is:
+`Additional properties are not allowed ('output_dir' was unexpected)`.
+This is because `output_dir` used to be a required property, but is no longer needed. The correct action is to remove
+it from your `config.yaml`.
+
+Another error you might see is:
+`'' is not of type 'array'` which is a little cryptic, but likely means that you have specified the
+`panddas_missing_ok` property, but not specified any entries in the list and it has not been specified
+correctly. The action is either to remove the `panddas_missing_ok` property or to set its value to an empty list like
+this:
+```
+panddas_missing_ok: []
+```
+
+### Missing PanDDA event files warning when you have event maps
+
+You may have missing datasets in your upload directory because the corresponding PanDDA event maps have not been found. The solution to this is to find the `pandda_inspect_events.csv` file corresponding to the PanDDA in which the structure was modelled and add it to the config.yaml.
 
 ```yaml
 # config.yaml
@@ -1084,11 +1071,9 @@ inputs:  # The datasources to collate
     panddas_event_files:  # The paths to the inspect tables of the PanDDAs used to model the bound state.
     - processing/analysis/panddas/analyses/pandda_inspect_events.csv  # Again these are relative to 'dir'.
     - processing/analysis/panddas_2/analyses/pandda_inspect_events.csv # Structures now come from more than one PanDDA so add additional csv!
-
-
 ```
 
-### Missing PanDDAs Event Files Warning When No Event Maps Have Been Generated
+### Missing PanDDA event files warning when no event maps have been generated
 
 You may have refined structures that do not have PanDDA event maps, for example because you are working with follow up compounds for which the electron density is clear in conventional maps. By default XCA will warn you that this is a problem, however you can override this behaviour by setting the panddas_missing_ok key to the config.
 
@@ -1102,13 +1087,10 @@ base_dir: /some/path/to/test-data/inputs_1  # The directory that inputs are rela
 ...
     panddas_event_files:  # The paths to the inspect tables of the PanDDAs used to model the bound state.
     - processing/analysis/panddas/analyses/pandda_inspect_events.csv  # Again these are relative to 'dir'.
-panddas_missing_ok: [  # List the dataset names that are in your model building directory that you want to export refined
-  Mpro-x0089           # models for but that do not have corresponding PanDDA maps
-]
-
+    panddas_missing_ok: [ Mpro-x0089 ]  # List the dataset names that are in your model building directory that you want to export refined models for but that do not have corresponding PanDDA maps
 ```
 
-### Multiple Reference Structures
+### Multiple reference structures
 
 You may have multiple reference datasets, for example because there are two major conformations that are present. This can be easily handled by adding multiple reference datasets in the config.
 
@@ -1124,11 +1106,9 @@ ref_datasets:  # A set of exemplar datasets that you want aligned to every ligan
                   # model_building directory
   - Mpro-x0089 # A second reference dataset which will be aligned to every site discovered
 ...
-
 ```
 
-
-### Adding PDB Structures To The Alignment
+### Adding PDB structures to the alignment
 
 If you have structures from the PDB or some other, non-PanDDA, source to add, this can be managed by creating a "manual" minput directory, which is structures like a model_building directory (dataset names for folders which contain structures), and adding it to the config.
 
@@ -1155,7 +1135,6 @@ inputs:  # The datasources to collate
     - processing/analysis/panddas/analyses/pandda_inspect_events.csv  # Again these are relative to 'dir'.
   - dir: path/to/some/dir  # Folder containing directories which contain PDB structures (and possibly corresponding MTZs)
     type: manual
-
 ```
 
 #### Ligand definition
