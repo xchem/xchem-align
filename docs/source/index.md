@@ -22,6 +22,7 @@ XCA is typically run on fragment screening data that is collected by [XChem](htt
 ```{toctree}
 :maxdepth: 1
 USER-GUIDE.md
+yaml-keywords.md
 ```
 ## PDB Deposition User Guide
 ```{toctree}
