@@ -1045,8 +1045,13 @@ class Collator:
                         model = ligand_binding_data.get(Constants.META_PROT_MODEL)
                         chain = ligand_binding_data.get(Constants.META_PROT_CHAIN)
                         res = ligand_binding_data.get(Constants.META_PROT_RES)
-                        if model is not None and chain and res:
-                            hist_event_maps[(model, chain, res)] = ligand_binding_data
+                        altloc = ligand_binding_data.get(Constants.META_PROT_ALTLOC)
+                        name = ligand_binding_data.get(Constants.META_PROT_NAME)
+                        # the key must match the ligand keys from get_dataset_ligands()
+                        if model is not None and chain and res and altloc is not None and name:
+                            hist_event_maps[
+                                (model, chain, res, dt.string_to_altloc(altloc), name)
+                            ] = ligand_binding_data
 
                     # Determine the ligands present and their coordinates
                     dataset_ligands = self.get_dataset_ligands(pdb_input, ligand_names)
@@ -1120,20 +1125,26 @@ class Collator:
                 self.logger.info("{} has {} files to copy".format(xtal_name, len(files_to_copy)))
                 fdata = files_to_copy.get(Constants.META_XTAL_PDB)
                 data_to_add = {}
-                if fdata:
-                    os.makedirs(self.output_path / dir)
-                    f = shutil.copy2(fdata[0], self.output_path / fdata[1])
-                    if not f:
-                        self.logger.error(
-                            "Failed to copy PDB file {} to {}".format(fdata[0], self.output_path / fdata[1])
-                        )
-                    else:
-                        pdb_count += 1
-                        data_to_add[Constants.META_XTAL_PDB] = {
-                            Constants.META_FILE: str(fdata[1]),
-                            Constants.META_SHA256: fdata[2],
-                            Constants.META_SOURCE_FILE: str(fdata[0]),
-                        }
+                # Anything new or changed (PDB, MTZ, CIF or event maps) means the crystal is processed.
+                # Files that are unchanged are not copied, their historical entries are retained.
+                if files_to_copy or event_maps_to_copy:
+                    os.makedirs(self.output_path / dir, exist_ok=True)
+                    pdb_copy_ok = True
+                    if fdata:
+                        f = shutil.copy2(fdata[0], self.output_path / fdata[1])
+                        if not f:
+                            pdb_copy_ok = False
+                            self.logger.error(
+                                "Failed to copy PDB file {} to {}".format(fdata[0], self.output_path / fdata[1])
+                            )
+                        else:
+                            pdb_count += 1
+                            data_to_add[Constants.META_XTAL_PDB] = {
+                                Constants.META_FILE: str(fdata[1]),
+                                Constants.META_SHA256: fdata[2],
+                                Constants.META_SOURCE_FILE: str(fdata[0]),
+                            }
+                    if pdb_copy_ok:
                         # copy MTZ file
                         fdata = files_to_copy.get(Constants.META_XTAL_MTZ)
                         if fdata:
@@ -1306,11 +1317,19 @@ class Collator:
 
                 self.num_crystals = pdb_count
 
+                merged_xtal_data = dict(historical_xtal_data)
+                merged_xtal_data.update(data_to_add)
+                # use a consistent key order (e.g. an MTZ added later still follows the PDB)
                 new_xtal_data = {}
-                for k, v in historical_xtal_data.items():
-                    new_xtal_data[k] = v
-                for k, v in data_to_add.items():
-                    new_xtal_data[k] = v
+                for k in (
+                    Constants.META_XTAL_PDB,
+                    Constants.META_XTAL_MTZ,
+                    Constants.META_XTAL_CIF,
+                    Constants.META_BINDING_EVENT,
+                ):
+                    if k in merged_xtal_data:
+                        new_xtal_data[k] = merged_xtal_data.pop(k)
+                new_xtal_data.update(merged_xtal_data)
                 xtal[Constants.META_XTAL_FILES] = new_xtal_data
 
             # Handle the presence of ligand without event maps that have not been permitted
@@ -1412,7 +1431,7 @@ class Collator:
 
     def _get_xtal_status(self, xtal_name, old_data, new_data):
         """
-        Compare status using the SHA256 digest of the PDB file.
+        Compare status using the SHA256 digests of the PDB, MTZ and CIF files and of the event maps.
         This should be reliable, but will be subject to saying the entry is updated even if there is a trivial
         change.
 
@@ -1426,16 +1445,40 @@ class Collator:
         if xtal_name in self.rejected_xtals:
             return Constants.META_STATUS_DEPRECATED
 
-        old_pdb_data = old_data[Constants.META_XTAL_FILES][Constants.META_XTAL_PDB]
-        new_pdb_data = new_data[Constants.META_XTAL_FILES][Constants.META_XTAL_PDB]
-        old_sha256 = old_pdb_data[Constants.META_SHA256]
-        new_sha256 = new_pdb_data[Constants.META_SHA256]
-        if old_sha256 == new_sha256:
-            if self.force_superseded:
+        old_files = old_data[Constants.META_XTAL_FILES]
+        new_files = new_data[Constants.META_XTAL_FILES]
+
+        # PDB, MTZ and CIF files. A file that is new (e.g. an MTZ that was previously missing) or changed
+        # means superseded. The new metadata includes the historical entries, so a file cannot disappear.
+        for file_type in (Constants.META_XTAL_PDB, Constants.META_XTAL_MTZ, Constants.META_XTAL_CIF):
+            old_sha256 = old_files.get(file_type, {}).get(Constants.META_SHA256)
+            new_sha256 = new_files.get(file_type, {}).get(Constants.META_SHA256)
+            if new_sha256 and old_sha256 != new_sha256:
                 return Constants.META_STATUS_SUPERSEDED
-            return Constants.META_STATUS_UNCHANGED
-        else:
+
+        # Event maps (added, removed or changed)
+        if self._get_event_map_digests(old_files) != self._get_event_map_digests(new_files):
             return Constants.META_STATUS_SUPERSEDED
+
+        if self.force_superseded:
+            return Constants.META_STATUS_SUPERSEDED
+        return Constants.META_STATUS_UNCHANGED
+
+    @staticmethod
+    def _get_event_map_digests(xtal_files):
+        """
+        Get the SHA256 digests of the event maps of the ligand binding events, keyed by ligand.
+        Binding events with no event map have a digest of None.
+        """
+        return {
+            (
+                event.get(Constants.META_PROT_MODEL),
+                event.get(Constants.META_PROT_CHAIN),
+                event.get(Constants.META_PROT_RES),
+                event.get(Constants.META_PROT_ALTLOC),
+            ): event.get(Constants.META_SHA256)
+            for event in xtal_files.get(Constants.META_BINDING_EVENT, [])
+        }
 
     def _write_metadata(self, meta, suffix=""):
         f = self.output_path / self.version_dir / Constants.METADATA_XTAL_FILENAME.format(suffix)

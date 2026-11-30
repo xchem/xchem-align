@@ -6,7 +6,8 @@ import numpy as np
 from ligand_neighbourhood_alignment import dt
 from ligand_neighbourhood_alignment.alignment_core import _match_cas
 from ligand_neighbourhood_alignment.alignment_landmarks import icode_to_string
-from ligand_neighbourhood_alignment import constants 
+from ligand_neighbourhood_alignment import constants
+
 
 def _get_centroid_res(
     residues: list[tuple[str, str]],
@@ -25,9 +26,9 @@ def _get_centroid_res(
         closest_atom_id = id_arr[closest]
     except Exception as e:
         raise Exception(
-            'Failed to get centroid residue!\n' 
-            'Res cas\n' 
-            f'Res CAs: {res_cas}\n' 
+            'Failed to get centroid residue!\n'
+            'Res cas\n'
+            f'Res CAs: {res_cas}\n'
             f'Neighbourhood atoms: {reference_neighbourhood.atoms}\n'
         )
 
@@ -287,8 +288,7 @@ def _get_ligand_neighbourhood(
     # Check there is at least one CA in ligand neighbourhood
     if not any([_atom_id[2] == 'CA' for _atom_id in model_atoms]):
         raise Exception(
-            f'No CAs withing {max_dist} of ligand residue !\n'
-            f'Neighbourhood atoms are: {[x for x in model_atoms]}\n'
+            f'No CAs withing {max_dist} of ligand residue !\n' f'Neighbourhood atoms are: {[x for x in model_atoms]}\n'
         )
 
     # Cosntruct the neighbourhood
@@ -332,9 +332,7 @@ def _get_dataset_neighbourhoods(
                 max_dist=max_radius,
             )
         except:
-            raise Exception(
-                f'Failure getting neighbourhood for {ligand_id}'
-            ) 
+            raise Exception(f'Failure getting neighbourhood for {ligand_id}')
 
     return fragment_neighbourhoods
 

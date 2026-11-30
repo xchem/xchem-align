@@ -37,8 +37,7 @@ def _update_canonical_sites(
     if not matched:
         try:
             centroid_res = _get_centroid_res(
-                conformer_site.residues, 
-                neighbourhoods[conformer_site.reference_ligand_id]
+                conformer_site.residues, neighbourhoods[conformer_site.reference_ligand_id]
             )
         except Exception as e:
             raise Exception(
