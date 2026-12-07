@@ -47,6 +47,8 @@ class Constants:
     VERSION_DIR_PREFIX = "upload_"
     DEFAULT_SOAKDB_PATH = "processing/database/soakDBDataFile.sqlite"
     DEFAULT_MODEL_BUILDING_DIR = "processing/analysis/model_building"
+    DEFAULT_SEQUENCES_DIR = "processing/analysis/sequences"
+    DEFAULT_SEQUENCES_FILE = "default.fa"
     CONFIG_INPUTS = "inputs"
     CONFIG_TYPE = "type"
     CONFIG_DIR = "dir"
@@ -328,18 +330,22 @@ def create_singleton_logger(log_file, log_level):
     return LOG
 
 
-def get_singleton_logger():
+def get_singleton_logger(warn=True):
     """
     Get the singleton logger. Create if first by using create_singleton_logger().
+    :param warn: emit a warning if the logger has not yet been explicitly created.
+        Pass False for entrypoints that deliberately rely on the default
+        (console) logger, e.g. when there is no fixed working dir for a log file.
     :return:
     """
     global LOG
     if LOG is None:
         LOG = Logger()
-        LOG.warn(
-            "Logger has not been created, so default logger is used. "
-            + "Please use create_singleton_logger() to create the required logger."
-        )
+        if warn:
+            LOG.warn(
+                "Logger has not been created, so default logger is used. "
+                + "Please use create_singleton_logger() to create the required logger."
+            )
     return LOG
 
 
@@ -477,6 +483,7 @@ def gen_mols_from_cif(cif_file):
             charges = list(block.find_loop('_chem_comp_atom.partial_charge'))
 
         atoms = {}
+        fractional_charges = {}
         ligand_name = None
         coords_ok = True
         for name, s, id, px, py, pz, charge in zip(comp_ids, atom_symbols, atom_ids, x, y, z, charges):
@@ -494,9 +501,15 @@ def gen_mols_from_cif(cif_file):
                 s = s[0] + s[1].lower()
 
             atom = Chem.Atom(s)
-            atom.SetFormalCharge(round(float(charge)))
+            charge = float(charge)
+            whole = is_whole_charge(charge)
+            if whole:
+                atom.SetFormalCharge(round(charge))
             atom.SetProp('atom_id', id)
             idx = mol.AddAtom(atom)
+            if not whole:
+                # placed once the deloc bonds are known - see place_fractional_charges()
+                fractional_charges[idx] = charge
             atom.SetIntProp('idx', idx)
             atoms[id] = atom
 
@@ -512,13 +525,14 @@ def gen_mols_from_cif(cif_file):
         if not bond_type:
             bond_type = block.find_loop('_chem_comp_bond.value_order')
 
+        deloc_bonds = []
         try:
             for a1, a2, bt in zip(atom1, atom2, bond_type):
-                mol.AddBond(
-                    atoms[strip_quotes(a1)].GetIntProp('idx'),
-                    atoms[strip_quotes(a2)].GetIntProp('idx'),
-                    BOND_TYPES[bt.lower()],
-                )
+                idx1 = atoms[strip_quotes(a1)].GetIntProp('idx')
+                idx2 = atoms[strip_quotes(a2)].GetIntProp('idx')
+                mol.AddBond(idx1, idx2, BOND_TYPES[bt.lower()])
+                if bt.lower() == 'deloc':
+                    deloc_bonds.append((idx1, idx2))
         except:
             print('CIF file')
             print(cif_file)
@@ -542,6 +556,9 @@ def gen_mols_from_cif(cif_file):
             print(charges)
             raise Exception
 
+        if fractional_charges:
+            place_fractional_charges(mol, fractional_charges, deloc_bonds, ligand_name, cif_file)
+
         Chem.SanitizeMol(mol)
         if coords_ok:
             mol.AddConformer(conf)
@@ -559,6 +576,61 @@ def gen_mols_from_cif(cif_file):
         mols.append(mol)
 
     return mols
+
+
+# how far a charge read from a CIF may be from a whole number and still be treated as one
+CHARGE_TOLERANCE = 0.05
+
+
+def is_whole_charge(charge):
+    return abs(charge - round(charge)) <= CHARGE_TOLERANCE
+
+
+def place_fractional_charges(mol, fractional_charges, deloc_bonds, ligand_name, cif_file):
+    """
+    A formal charge must be a whole number, but a CIF may spread a charge over a delocalised group,
+    e.g. -0.5 on each O of a carboxylate. Rounding each atom's charge loses it (round(-0.5) == 0), so
+    instead the atoms joined by deloc bonds are grouped, their fractional charges summed, and the
+    whole-number total is placed on the first of those atoms in CIF order. A fractional charge that
+    does not sum to a whole number within its group is a partial charge rather than a formal one,
+    and is ignored.
+
+    :param mol: The RWMol, whose atoms with a fractional charge in the CIF have no formal charge set
+    :param fractional_charges: dict of atom index to the fractional charge read from the CIF
+    :param deloc_bonds: list of (atom index, atom index) tuples, one for each deloc bond
+    :param ligand_name: The ligand name, for the warning message
+    :param cif_file: The CIF file, for the warning message
+    """
+    neighbours = {}
+    for idx1, idx2 in deloc_bonds:
+        neighbours.setdefault(idx1, []).append(idx2)
+        neighbours.setdefault(idx2, []).append(idx1)
+
+    done = set()
+    for start in sorted(fractional_charges):
+        if start in done:
+            continue
+        # every atom that can be reached from this one through deloc bonds
+        group = {start}
+        todo = [start]
+        while todo:
+            for idx in neighbours.get(todo.pop(), []):
+                if idx not in group:
+                    group.add(idx)
+                    todo.append(idx)
+        done |= group
+
+        charged = sorted(idx for idx in group if idx in fractional_charges)
+        total = sum(fractional_charges[idx] for idx in charged)
+        if is_whole_charge(total):
+            mol.GetAtomWithIdx(charged[0]).SetFormalCharge(round(total))
+        else:
+            atom_ids = [mol.GetAtomWithIdx(idx).GetProp('atom_id') for idx in charged]
+            log_warn(
+                "fractional charges on atoms {} of ligand {} in {} do not sum to a whole number, so are ignored".format(
+                    atom_ids, ligand_name, cif_file
+                )
+            )
 
 
 def strip_quotes(val):
@@ -667,66 +739,122 @@ def collect_manual_files(manual_input_path: Path):
     return data
 
 
-def read_sequences(base_p, input_yaml):
+def sequence_file_paths(input_yaml):
+    """
+    The FASTA files declared for an input, as paths relative to the input's dir. The copier uses this to
+    know what to copy; read_sequences() resolves the same paths when it reads them, so the two agree on
+    where the files live.
+
+    :param input_yaml: the input section of config.yaml
+    :return: list of paths relative to the input's dir, empty if the input declares no sequences
+    """
+    sequences = input_yaml.get(Constants.CONFIG_SEQUENCES)
+    if not sequences:
+        return []
+
+    seq_dir = Path(sequences.get(Constants.CONFIG_DIR, Constants.DEFAULT_SEQUENCES_DIR))
+    paths = [seq_dir / sequences.get(Constants.CONFIG_DEFAULT, Constants.DEFAULT_SEQUENCES_FILE)]
+    for variant in sequences.get(Constants.CONFIG_VARIANTS) or []:
+        name = variant.get(Constants.CONFIG_SEQUENCE)
+        if name:
+            p = seq_dir / name
+            if p not in paths:
+                paths.append(p)
+    return paths
+
+
+def read_sequences(base_p, input_yaml, fatal=True):
+    """
+    Read the sequence definitions for an input.
+
+    :param base_p: the base dir the input's dir is relative to
+    :param input_yaml: the input section of config.yaml
+    :param fatal: if True a missing sequences section or FASTA file terminates the process, if False it is
+        reported as a warning and (None, {}) is returned. The collator uses fatal=False as sequences are
+        optional there, pdb_deposition needs them so uses the default.
+    :return: tuple of (default chain->(entity, seq) dict, dict of crystal name -> that crystal's variant dict)
+    """
+    log = get_singleton_logger()
     dir1 = input_yaml.get(Constants.CONFIG_DIR)
     sequences = input_yaml.get(Constants.CONFIG_SEQUENCES)
     xtal_to_seq = {}
-    chain_seqs_default = None
-    if not sequences and input_yaml.get(Constants.CONFIG_TYPE) == Constants.CONFIG_TYPE_MODEL_BUILDING:
-        LOG.error('sequences definitions not found in config.yaml for input', input_yaml.get(Constants.CONFIG_DIR))
-        exit(1)
-    else:
-        dir2 = sequences.get(Constants.CONFIG_DIR, 'processing/analysis/sequences')
-        seq_default = sequences.get(Constants.CONFIG_DEFAULT, 'default.fa')
-        p = base_p / dir1 / dir2 / seq_default
-        chain_seqs_default = read_fasta(p)
-        LOG.info('read default sequence', p, 'containing chains', ' '.join(chain_seqs_default.keys()))
-        variants = sequences.get(Constants.CONFIG_VARIANTS)
+    if not sequences:
+        # note: sequences are only ever defined for model_building inputs, the config schema forbids them
+        # on manual ones, so there is nothing to read and nothing to complain about in that case
+        if input_yaml.get(Constants.CONFIG_TYPE) == Constants.CONFIG_TYPE_MODEL_BUILDING:
+            if fatal:
+                log.error('sequences definitions not found in config.yaml for input', dir1)
+                exit(1)
+            log.warn('sequences definitions not found in config.yaml for input', dir1)
+        return None, xtal_to_seq
 
-        if variants:
-            for variant in variants:
-                seq = variant.get(Constants.CONFIG_SEQUENCE)
-                p = base_p / dir1 / dir2 / seq
-                chain_seqs_variant = read_fasta(p)
-                xtals = variant.get(Constants.CONFIG_CRYSTALS)
-                for xtal in xtals:
-                    xtal_to_seq[xtal] = chain_seqs_variant
-                LOG.info(
-                    'read variant sequence',
-                    p,
-                    'containing chains',
-                    ' '.join(chain_seqs_variant.keys()),
-                    'for crystals',
-                    ' '.join(xtals),
-                )
+    dir2 = sequences.get(Constants.CONFIG_DIR, Constants.DEFAULT_SEQUENCES_DIR)
+    seq_default = sequences.get(Constants.CONFIG_DEFAULT, Constants.DEFAULT_SEQUENCES_FILE)
+    p = base_p / dir1 / dir2 / seq_default
+    chain_seqs_default = read_fasta(p, fatal=fatal)
+    if chain_seqs_default is None:
+        return None, xtal_to_seq
+    log.info('read default sequence', p, 'containing chains', ' '.join(chain_seqs_default.keys()))
+    variants = sequences.get(Constants.CONFIG_VARIANTS)
+
+    if variants:
+        for variant in variants:
+            seq = variant.get(Constants.CONFIG_SEQUENCE)
+            p = base_p / dir1 / dir2 / seq
+            chain_seqs_variant = read_fasta(p, fatal=fatal)
+            if chain_seqs_variant is None:
+                continue
+            xtals = variant.get(Constants.CONFIG_CRYSTALS)
+            for xtal in xtals:
+                xtal_to_seq[xtal] = chain_seqs_variant
+            log.info(
+                'read variant sequence',
+                p,
+                'containing chains',
+                ' '.join(chain_seqs_variant.keys()),
+                'for crystals',
+                ' '.join(xtals),
+            )
 
     return chain_seqs_default, xtal_to_seq
 
 
-def read_fasta(seq_p):
+def read_fasta(seq_p, fatal=True):
+    """
+    Read a FASTA file whose titles define the entity and its chains e.g. '> A AB' means entity A
+    present as chains A and B.
+
+    :param seq_p: path of the FASTA file
+    :param fatal: if True a missing file terminates the process, if False it is reported as a warning
+        and None is returned
+    :return: dict keyed by chain name, values a tuple of (entity name, one letter sequence)
+    """
     data = {}
-    if seq_p.is_file():
-        with open(seq_p, 'rt') as f:
-            entity_name = None
-            chain_names = []
-            chain_seq = None
-            for line in f:
-                match = re.search(r'>\s*([A-Z])\s*([A-Z]+)', line)
-                if match:
-                    if chain_names:
-                        for chain_name in chain_names:
-                            data[chain_name] = (entity_name, chain_seq)
-                    entity_name = match.group(1)
-                    chain_names = list(match.group(2))
-                    entity_seq = ''
-                else:
-                    entity_seq += line.strip()
-            if chain_names:
+    if not seq_p.is_file():
+        log = get_singleton_logger()
+        if fatal:
+            log.error('sequence file', str(seq_p), 'not found')
+            exit(1)
+        log.warn('sequence file', str(seq_p), 'not found')
+        return None
+
+    with open(seq_p, 'rt') as f:
+        entity_name = None
+        chain_names = []
+        entity_seq = ''
+        for line in f:
+            match = re.search(r'>\s*([A-Z])\s*([A-Z]+)', line)
+            if match:
+                # flush the record that has just ended before starting the new one
                 for chain_name in chain_names:
                     data[chain_name] = (entity_name, entity_seq)
-    else:
-        LOG.error('sequence file', str(seq_p), 'not found')
-        exit(1)
+                entity_name = match.group(1)
+                chain_names = list(match.group(2))
+                entity_seq = ''
+            else:
+                entity_seq += line.strip()
+        for chain_name in chain_names:
+            data[chain_name] = (entity_name, entity_seq)
 
     return data
 

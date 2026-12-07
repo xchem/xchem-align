@@ -17,6 +17,11 @@ USER-GUIDE.md
 config-yaml-keywords.md
 assemblies-yaml-keywords.md
 ```
+## PDB Deposition User Guide
+```{toctree}
+:maxdepth: 1
+PDB-DEPO-GUIDE.md
+```
 ## XChemAlign Developer Guide
 ```{toctree}
 :maxdepth: 1

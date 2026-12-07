@@ -22,6 +22,7 @@ from pathlib import Path
 from collections import OrderedDict
 
 import gemmi
+import yaml
 from gemmi import cif
 
 from mmcif_gen.facilities import xchem
@@ -29,7 +30,7 @@ from mmcif_gen.facilities import xchem
 from rdkit import rdBase
 from rdkit import Chem
 
-from xchemalign import dbreader, utils
+from xchemalign import dbreader, sequence_check, utils
 from xchemalign.utils import Constants
 from pdbdepo import merge_sf
 from pdbdepo import scrape_processing_stats
@@ -45,6 +46,44 @@ def warn(*args, **kwargs):
 
 def error(*args, **kwargs):
     utils.log_error(*args, **kwargs)
+
+
+def inputs_path(base_dir: Path, p) -> str:
+    """The path of an input file as recorded in inputs.yaml: the original filesystem path (e.g. /dls/...),
+    so with base_dir (where the original filesystem is mounted) pruned off. A path not under base_dir is
+    already an original path and is returned unchanged."""
+    p = Path(p)
+    try:
+        return '/' + str(p.relative_to(base_dir))
+    except ValueError:
+        return str(p)
+
+
+def sequence_inputs(base_dir: Path, input_config: dict, xtal_name: str) -> list:
+    """The FASTA files that apply to a crystal: the default, plus its variant file if it has one."""
+    sequences = input_config.get(Constants.CONFIG_SEQUENCES)
+    paths = utils.sequence_file_paths(input_config)
+    if not sequences or not paths:
+        return []
+    seq_dir = Path(sequences.get(Constants.CONFIG_DIR, Constants.DEFAULT_SEQUENCES_DIR))
+    used = [paths[0]]
+    for variant in sequences.get(Constants.CONFIG_VARIANTS) or []:
+        if xtal_name in (variant.get(Constants.CONFIG_CRYSTALS) or []):
+            used = [paths[0], seq_dir / variant[Constants.CONFIG_SEQUENCE]]
+    return [inputs_path(base_dir, base_dir / input_config[Constants.CONFIG_DIR] / p) for p in used]
+
+
+def write_inputs_yaml(xtal_out_path: Path, xtal_name: str, refinement_prog: str, inputs: dict):
+    """Write the inputs.yaml listing the input files used to generate a crystal's outputs. Files that
+    do not apply are recorded explicitly as null."""
+    doc = {
+        'crystal': xtal_name,
+        'refinement_program': refinement_prog,
+        'generated': datetime.datetime.now().isoformat(timespec='seconds'),
+        'inputs': inputs,
+    }
+    with open(xtal_out_path / INPUTS_FILENAME, 'wt') as f:
+        yaml.safe_dump(doc, f, sort_keys=False)
 
 
 def find_repo_base():
@@ -78,6 +117,25 @@ def generate_collection_info_path(xtal_dir_path, xtal_name):
     else:
         warn('Collection info CIF file not found: ' + str(collection_info_path))
         return None
+
+
+# ISPYB/SynchWeb records two Diamond beamlines under internal names that the wwPDB mmCIF
+# dictionary does not accept. See https://github.com/m2ms/fragalysis-frontend/issues/2329
+BEAMLINE_RENAMES = {
+    'I02-1': 'VMXm',
+    'I02-2': 'VMXi',
+}
+
+# Enumeration of _diffrn_source.type from mmcif_pdbx_v50.dic, Diamond entries only
+WWPDB_DIAMOND_BEAMLINES = {'I02', 'I03', 'I04', 'I04-1', 'I23', 'I24', 'VMXi', 'VMXm'}
+
+DIAMOND_BEAMLINE_PREFIX = 'DIAMOND BEAMLINE '
+
+# software template added (after the data processing one) for data reprocessed with phenix
+PHENIX_TEMPLATE = 'phenix'
+
+# the file written to each crystal's output dir listing the input files used to generate its outputs
+INPUTS_FILENAME = 'inputs.yaml'
 
 
 def read_software_templates():
@@ -156,6 +214,163 @@ def merge_mmcifgen_into_structure(
             structure_block.add_item(item)
 
 
+def filter_excluded(df, input_config: dict):
+    """
+    Drop the crystals listed in the input's exclude section from the soakdb dataframe.
+
+    The collator drops them before it validates or writes anything, so an excluded crystal is not in
+    meta_collator.yaml and nothing here can be produced for it. Without this the sequence check would
+    fail on a crystal the user has deliberately dropped, with no way to satisfy it, and the writing
+    loop would create an empty output dir for it before finding no metadata.
+
+    :param df: the soakdb dataframe
+    :param input_config: the input section of config.yaml
+    :return: the dataframe with the excluded crystals removed
+    """
+    excludes = utils.find_property(input_config, Constants.CONFIG_EXCLUDE)
+    if not excludes:
+        return df
+
+    filtered = df[~df[Constants.SOAKDB_XTAL_NAME].isin(excludes)]
+    num_dropped = len(df) - len(filtered)
+    if num_dropped:
+        info('excluded', num_dropped, 'crystals listed in the exclude section of config.yaml')
+    return filtered
+
+
+def validate_sequences(base_dir: Path, df, input_config: dict, default_seq, variants):
+    """
+    Check every structure against the sequence declared for it before anything is written.
+
+    A wrong sequence blocks deposition at the wwPDB, so this is fatal. It runs as a pass over all the
+    crystals rather than inline so that the user gets the complete list of what to fix in one go, and
+    so that no partial output is left behind.
+
+    :param base_dir: the base dir that the soakdb file paths are relative to
+    :param df: the soakdb dataframe
+    :param input_config: the input section of config.yaml
+    :param default_seq: the default chain->(entity, seq) dict
+    :param variants: dict of crystal name -> that crystal's variant dict
+    """
+    candidates = sequence_check.collect_candidates(input_config.get(Constants.CONFIG_SEQUENCES), default_seq, variants)
+    num_bad = 0
+
+    for index, row in df.iterrows():
+        xtal_name = row[Constants.SOAKDB_XTAL_NAME]
+        seq_dict = variants.get(xtal_name, default_seq)
+        if not seq_dict:
+            continue
+
+        mmcif = row[Constants.SOAKDB_COL_REFINEMENT_MMCIF_MODEL_LATEST]
+        pdb = row.get(Constants.SOAKDB_COL_PDB)
+        if mmcif is None or mmcif == 'None':
+            model_p = base_dir / utils.make_path_relative(Path(pdb)) if pdb else None
+            struc = sequence_check.read_structure(pdb_file=model_p) if model_p else None
+        else:
+            struc = sequence_check.read_structure(mmcif_file=base_dir / utils.make_path_relative(Path(mmcif)))
+        if struc is None:
+            continue
+
+        issues = sequence_check.check_sequences(struc, seq_dict)
+        if issues:
+            num_bad += 1
+            for issue in issues:
+                error('sequence mismatch for', xtal_name + ':', issue)
+            match = sequence_check.suggest_sequence(struc, candidates)
+            if match:
+                error(
+                    xtal_name,
+                    'matches',
+                    match + ' - add it to the corresponding sequences.variants section of config.yaml',
+                )
+
+    if num_bad:
+        error(
+            'the sequences declared in config.yaml do not match',
+            num_bad,
+            'of the',
+            len(df),
+            'structures. These would be rejected by the wwPDB, so no deposition files have been written.',
+        )
+        exit(1)
+
+    info('sequences of all', len(df), 'structures match those declared in config.yaml')
+
+
+# The categories that must be present, with at least one row, in <crystal>_collection_info.cif
+COLLECTION_INFO_CATEGORIES = (
+    '_diffrn_source',
+    '_diffrn_radiation_wavelength',
+    '_diffrn',
+    '_diffrn_detector',
+    '_diffrn_radiation',
+)
+
+
+def check_collection_info(collection_info_p: Path) -> list:
+    """
+    Check a <crystal>_collection_info.cif file exists and holds the required data collection categories.
+
+    A category may be written as a loop or as key/value pairs. It counts as populated if it has at least
+    one row that is not entirely ? or . placeholders; individual placeholder values are fine.
+
+    :param collection_info_p: path of the collection info file
+    :return: list of problem descriptions, empty if the file is complete
+    """
+    if not collection_info_p.is_file():
+        return ['file not found: ' + str(collection_info_p)]
+    try:
+        doc = cif.read(str(collection_info_p))
+    except Exception as e:
+        return ['file ' + str(collection_info_p) + ' is not valid CIF: ' + str(e).strip()]
+    if len(doc) == 0:
+        return ['file ' + str(collection_info_p) + ' contains no data block']
+
+    block = doc[0]
+    problems = []
+    for category in COLLECTION_INFO_CATEGORIES:
+        table = block.find_mmcif_category(category + '.')
+        if not table.width():
+            problems.append('category ' + category + ' is missing from ' + str(collection_info_p))
+        elif not any(any(v not in ('?', '.') for v in row) for row in table):
+            problems.append('category ' + category + ' has no values in ' + str(collection_info_p))
+    return problems
+
+
+def validate_collection_info(base_dir: Path, input_path: Path, df):
+    """
+    Check every crystal has a complete data collection info file before anything is written.
+
+    Like validate_sequences this is a pass over all the crystals so the user gets the complete list of
+    what to fix in one go, and no partial output is left behind. Fatal if anything is wrong.
+
+    :param base_dir: the base dir that the input paths are relative to
+    :param input_path: the input dir, relative to base_dir
+    :param df: the soakdb dataframe, already filtered for excluded crystals
+    """
+    num_bad = 0
+    for xtal_name in df[Constants.SOAKDB_XTAL_NAME]:
+        xtal_in_path = base_dir / input_path / utils.Constants.DEFAULT_MODEL_BUILDING_DIR / xtal_name
+        collection_info_p = xtal_in_path / 'autoprocessing' / (xtal_name + '_collection_info.cif')
+        problems = check_collection_info(collection_info_p)
+        if problems:
+            num_bad += 1
+            for problem in problems:
+                error('collection info for', xtal_name + ':', problem)
+
+    if num_bad:
+        error(
+            'the data collection info is missing or incomplete for',
+            num_bad,
+            'of the',
+            len(df),
+            'structures, so no deposition files have been written.',
+        )
+        exit(1)
+
+    info('data collection info is complete for all', len(df), 'structures')
+
+
 def process_input(
     base_dir: Path,
     input_path: Path,
@@ -168,6 +383,10 @@ def process_input(
     cmpd_codes_dict: dict = {},
     pose_ids_dict: dict = {},
     debug=False,
+    metadata_csv=None,
+    compound_codes_csv=None,
+    fragalysis_csv=None,
+    config_path=None,
 ):
     software_templates = read_software_templates()
 
@@ -208,11 +427,16 @@ def process_input(
         mmcifgen_diffrn_values = list(mmcifgen_diffrn_item.loop.values)
         mmcifgen_diffrn_item.erase()
 
-    (mmcif_gen_entity_tags, mmcif_gen_entity_values) = read_mmcifgen_entity_data_and_erase(mmcifgen_block)
+    mmcif_gen_entity_tags, mmcif_gen_entity_values = read_mmcifgen_entity_data_and_erase(mmcifgen_block)
 
     info("reading soakdb file:", soakdb_file_p)
     df = dbreader.read_pdb_depo(soakdb_file_p)
     info("read {} rows".format(len(df)))
+    df = filter_excluded(df, input_config)
+
+    validate_sequences(base_dir, df, input_config, default_seq, variants)
+    validate_collection_info(base_dir, input_path, df)
+
     for index, row in df.iterrows():
         xtal_name = row[Constants.SOAKDB_XTAL_NAME]
         seq_dict = variants.get(xtal_name, default_seq)
@@ -350,14 +574,35 @@ def process_input(
             data_processing_prog = row.get(Constants.SOAKDB_COL_DATA_PROCESSING_PROGRAM)
             if data_processing_prog == 'dials':
                 data_processing_prog = 'xia2-dials'
+            elif data_processing_prog and data_processing_prog.startswith('xia2.multiplex'):
+                # value seen in the wild is "xia2.multiplex sample_group" (a free-text suffix
+                # identifying the multi-crystal grouping is appended after the program name)
+                data_processing_prog = 'xia2-multiplex'
             if data_processing_prog and data_processing_prog != 'None':
                 data_processing_prog = data_processing_prog.lower()
                 info('data processing was done with ' + data_processing_prog)
-                if data_processing_logfile_p:
+                if data_processing_prog.replace('_', '-') == 'xia2-dials' and data_processing_logfile_p:
+                    # xia2.mmcif.bz2 can disagree with the json, and it's the json that matches the data
+                    # that was carried forward to refinement, so the json is the only source and is required
+                    stats_json = find_xia2_dials_stats_json(base_dir, data_processing_logfile_p)
+                    if stats_json is None:
+                        error(
+                            xtal_name + ': no *' + scrape_processing_stats.XIA2_DIALS_JSON_SUFFIX + ' file found for',
+                            data_processing_logfile,
+                        )
+                        exit(1)
+                    info('processing stats from', stats_json.name)
+                    data_processing_log_file = stats_json
+                    stats_doc = scrape_processing_stats.handle_file(stats_json, data_processing_prog, None, None)
+                    for item in stats_doc[0]:
+                        structure_cif_block0.add_item(item)
+                elif data_processing_logfile_p:
                     stats_cif = (
                         base_dir / utils.make_path_relative(Path(data_processing_logfile).parent) / 'xia2.mmcif.bz2'
                     )
-                    if not stats_cif.is_file():
+                    # phenix reprocessed data must use the phenix log, never a xia2.mmcif.bz2 left over from
+                    # the original processing, as that has the stats the reprocessing was done to fix
+                    if scrape_processing_stats.is_phenix_type(data_processing_prog) or not stats_cif.is_file():
                         p = None
                         # info(str(stats_cif) + ' mmcif file containing data processing stats not found')
                         base_data_processing_logfile_p = base_dir / utils.make_path_relative(data_processing_logfile_p)
@@ -461,6 +706,9 @@ def process_input(
             if coordinates_pos is not None:
                 structure_cif_block0.move_item(coordinates_pos, item_count - 1)
 
+            for change in rename_beamlines(structure_cif_block0):
+                info('renamed beamline:', change)
+
             for issue in validate_structure_cif_doc(structure_cif_doc, xtal_name):
                 warn('CIF validation:', issue)
 
@@ -468,9 +716,11 @@ def process_input(
 
             # include the ligand CIF file
             cif_file = row[Constants.SOAKDB_COL_CIF]
+            ligand_cif_input = None
             if cif_file:
                 p = base_dir / utils.make_path_relative(Path(cif_file))
                 if p.is_file():
+                    ligand_cif_input = inputs_path(base_dir, p)
                     p2 = shutil.copy2(p, xtal_out_path / (xtal_name + '_lig.cif'), follow_symlinks=True)
                     info('copied ligand CIF', p)
                 else:
@@ -490,6 +740,41 @@ def process_input(
                 mtz_latest,
                 str(mtz_free_path),
                 output_individual=debug,
+            )
+
+            # record the input files that were actually used
+            software = [data_processing_prog.lower()]
+            if scrape_processing_stats.is_phenix_type(data_processing_prog):
+                software.append(PHENIX_TEMPLATE)
+            software.append(refinement_prog)
+            write_inputs_yaml(
+                xtal_out_path,
+                xtal_name,
+                refinement_prog,
+                {
+                    'soakdb': inputs_path(base_dir, soakdb_file_p),
+                    'model': inputs_path(base_dir, mmcif if refinement_type == Constants.SOAKDB_VALUE_BUSTER else pdb),
+                    'mtz_latest': inputs_path(base_dir, mtz_latest),
+                    'mtz_free': inputs_path(base_dir, mtz_free_path),
+                    # the original files, not the collator's copies
+                    'event_maps': ccp4_sources,
+                    'ligand_cif': ligand_cif_input,
+                    'data_processing_stats': (
+                        {
+                            'program': data_processing_prog,
+                            'file': inputs_path(base_dir, data_processing_log_file),
+                        }
+                        if data_processing_log_file
+                        else None
+                    ),
+                    'collection_info': inputs_path(base_dir, collection_info_p) if collection_info_p else None,
+                    'metadata_csv': str(metadata_csv) if metadata_csv else None,
+                    'compound_codes_csv': str(compound_codes_csv) if compound_codes_csv else None,
+                    'fragalysis_csv': str(fragalysis_csv) if fragalysis_csv else None,
+                    'sequences': sequence_inputs(base_dir, input_config, xtal_name),
+                    'software_templates': software,
+                    'config': str(config_path) if config_path else None,
+                },
             )
 
     # write out the ligands to a file
@@ -529,66 +814,64 @@ def add_software_loop(templates_dict, block, refinement_prog, data_processing_pr
         ],
     )
 
+    # the templates whose rows are added, in order: data processing, phenix (for phenix reprocessed data)
+    # and then refinement
+    templates = [
+        (
+            'data processing',
+            data_processing_prog.lower(),
+            find_data_processing_template(templates_dict, data_processing_prog),
+        )
+    ]
+    if scrape_processing_stats.is_phenix_type(data_processing_prog):
+        templates.append(('phenix', PHENIX_TEMPLATE, templates_dict.get(PHENIX_TEMPLATE)))
+    templates.append(('refinement', refinement_prog.lower(), templates_dict.get(refinement_prog.lower())))
+
     is_error = False
-    refinement_t = templates_dict.get(refinement_prog.lower())
-    if not refinement_t:
-        error('no software template found for', refinement_prog.lower())
-        is_error = True
-
-    data_processing_t = templates_dict.get(data_processing_prog.lower())
-    if not data_processing_t:
-        error('no software template found for', data_processing_prog.lower())
-        is_error = True
-
-    refinement_item = refinement_t[0].find_loop_item('_software.pdbx_ordinal')
-    if not refinement_item or not refinement_item.loop:
-        error('software template found for', refinement_prog.lower(), 'is not valid. No _software loop found.')
-        is_error = True
-
-    data_processing_item = data_processing_t[0].find_loop_item('_software.pdbx_ordinal')
-    if not data_processing_item or not data_processing_item.loop:
-        error('software template found for', data_processing_prog.lower(), 'is not valid. No _software loop found.')
-        is_error = True
-
+    for kind, name, t in templates:
+        if not t:
+            error('no', kind, 'template found for', name)
+            is_error = True
     if is_error:
         exit(1)
 
-    refinement_tags = refinement_item.loop.tags
-    refinement_values = refinement_item.loop.values
-    data_processing_tags = data_processing_item.loop.tags
-    data_processing_values = data_processing_item.loop.values
+    items = []
+    for kind, name, t in templates:
+        item = t[0].find_loop_item('_software.pdbx_ordinal')
+        if not item or not item.loop:
+            error('software template found for', name, 'is not valid. No _software loop found.')
+            is_error = True
+        items.append(item)
+    if is_error:
+        exit(1)
 
-    values = []
+    # add each template's rows, replacing its pdbx_ordinal so that they run sequentially from 1
     i = 1
-    # print(data_processing_tags)
-    for j, value in enumerate(data_processing_values):
-        if j % len(data_processing_tags) == 0:
-            # print(i, j, values)
-            if values:
-                loop.add_row(values)
-                i += 1
-            values.clear()
-            values.append(str(i))
-        else:
-            values.append(value)
+    for item in items:
+        width = len(item.loop.tags)
+        values = item.loop.values
+        for start in range(0, len(values), width):
+            loop.add_row([str(i)] + list(values[start + 1 : start + width]))
+            i += 1
 
-    loop.add_row(values)
-    i += 1
-    values.clear()
 
-    # print(refinement_tags)
-    for j, value in enumerate(refinement_values):
-        if j % len(refinement_tags) == 0:
-            # print(i, j, values)
-            if values:
-                loop.add_row(values)
-                i += 1
-            values.clear()
-            values.append(str(i))
-        else:
-            values.append(value)
-        i += 1
-    loop.add_row(values)
+def find_data_processing_template(templates_dict, data_processing_prog):
+    """Find the _software template for the data processing program, allowing for hyphens or underscores.
+    Phenix reprocessed data falls back to the template for the pipeline it was originally processed with
+    if there is no phenix specific template.
+    """
+    prog = data_processing_prog.lower()
+    names = [prog]
+    if scrape_processing_stats.is_phenix_type(prog):
+        names.append(prog[: -len('-phenix')])
+    for name in names:
+        for candidate in (name, name.replace('_', '-'), name.replace('-', '_')):
+            t = templates_dict.get(candidate)
+            if t:
+                if candidate != prog:
+                    info('using data processing template', candidate, 'for', prog)
+                return t
+    return None
 
 
 def scrape_aimless_version(aimless_p):
@@ -718,6 +1001,43 @@ def read_pairs(block, prefix, erase: bool):
                 if erase:
                     item.erase()
     return d
+
+
+def rename_beamlines(block: cif.Block) -> list[str]:
+    """Rewrite Diamond's internal beamline names in _diffrn_source to their wwPDB equivalents.
+
+    ISPYB (SynchWeb) calls VMXi "I02-2" and VMXm "I02-1", but the wwPDB mmCIF dictionary only
+    accepts the public names. Both _diffrn_source.pdbx_synchrotron_beamline (e.g. "I02-2") and
+    _diffrn_source.type (e.g. "DIAMOND BEAMLINE I02-2") carry the name, so both are rewritten.
+
+    Returns a list of "old -> new" strings describing what was changed.
+    """
+    # find_values() handles both the loop and the pair form, and unlike loop.values it can be
+    # assigned to in place (loop.values returns a copy, so writing to it silently does nothing)
+    changes = []
+
+    beamline_col = block.find_values('_diffrn_source.pdbx_synchrotron_beamline')
+    if beamline_col:
+        for i, raw in enumerate(beamline_col):
+            old = cif.as_string(raw)
+            new = BEAMLINE_RENAMES.get(old)
+            if new:
+                beamline_col[i] = cif.quote(new)
+                changes.append('_diffrn_source.pdbx_synchrotron_beamline ' + old + ' -> ' + new)
+
+    type_col = block.find_values('_diffrn_source.type')
+    if type_col:
+        for i, raw in enumerate(type_col):
+            old = cif.as_string(raw)
+            if old.startswith(DIAMOND_BEAMLINE_PREFIX):
+                # match the name exactly, never as a substring: I02 is itself a valid beamline
+                new_name = BEAMLINE_RENAMES.get(old[len(DIAMOND_BEAMLINE_PREFIX) :])
+                if new_name:
+                    new = DIAMOND_BEAMLINE_PREFIX + new_name
+                    type_col[i] = cif.quote(new)
+                    changes.append('_diffrn_source.type ' + old + ' -> ' + new)
+
+    return changes
 
 
 def build_loop(block: cif.Block, tags1, values1, tags2, values2):
@@ -852,6 +1172,16 @@ def validate_structure_cif_doc(doc: cif.Document, xtal_name: str = '') -> list[s
             if ordinals and ordinals != list(range(1, len(ordinals) + 1)):
                 issues.append(prefix + f'_software.pdbx_ordinal is not sequential starting at 1: {ordinals}')
 
+    # 7. Diamond beamline names must be ones the wwPDB dictionary accepts
+    type_col = block.find_values('_diffrn_source.type')
+    if type_col:
+        for raw in type_col:
+            val = cif.as_string(raw)
+            if val.startswith(DIAMOND_BEAMLINE_PREFIX):
+                name = val[len(DIAMOND_BEAMLINE_PREFIX) :]
+                if name not in WWPDB_DIAMOND_BEAMLINES:
+                    issues.append(prefix + f'_diffrn_source.type is not a wwPDB beamline name: {val!r}')
+
     return issues
 
 
@@ -985,6 +1315,25 @@ def read_phasing_software(xtal_dir):
     return dimple_ver
 
 
+def find_xia2_dials_stats_json(base_dir: Path, logfile: Path):
+    """Find the xia2-dials <descriptor>_SAD_merging-statistics.json for a crystal.
+
+    DataProcessingPathToLogfile normally is the json itself, but may be a symlink to it (as the
+    <crystal>.log files in the model building directories are), so the link is followed and the directory of
+    the real file searched. Returns None if there is no such file.
+    """
+    suffix = scrape_processing_stats.XIA2_DIALS_JSON_SUFFIX
+    p = base_dir / utils.make_path_relative(logfile)
+    if p.is_file():
+        p = p.resolve()
+        if p.name.endswith(suffix):
+            return p
+    candidates = sorted(p.parent.glob('*' + suffix))
+    if len(candidates) > 1:
+        warn('multiple', suffix, 'files in', p.parent, '- using', candidates[0].name)
+    return candidates[0] if candidates else None
+
+
 def create_pairs(data: dict, prefix: str, block: cif.Block):
     block.set_pairs(prefix, data)
 
@@ -1084,6 +1433,10 @@ def run(
                 cmpd_codes_dict=cmpd_codes_dict,
                 pose_ids_dict=pose_ids_dict,
                 debug=debug,
+                metadata_csv=metadata_csv,
+                compound_codes_csv=compound_codes_csv,
+                fragalysis_csv=fragalysis_csv,
+                config_path=collator_path / 'config.yaml',
             )
 
 
