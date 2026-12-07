@@ -103,7 +103,7 @@ Paths specified by `inputs.dir` are interpreted relative to `base_dir`.
 For example:
 
 ```yaml
-base_dir: data/inputs
+base_dir: /data/inputs
 
 inputs:
   - dir: experiment_1
@@ -112,7 +112,7 @@ inputs:
 refers to:
 
 ```yaml
-data/inputs/experiment_1/
+/data/inputs/experiment_1/
 ```
 
 ---
@@ -221,9 +221,7 @@ Datasets with status `7` are also handled separately as rejected datasets.
 Specifies datasets for which missing PanDDA event maps should not be treated as an error.
 
 ```yaml
-panddas_missing_ok:
-  - Mpro-x0123
-  - Mpro-x0456
+panddas_missing_ok: [Mpro-x0123,Mpro-x0456]
 ```
 
 **Type:**
@@ -250,23 +248,23 @@ This option should therefore only be used for datasets where the absence of a Pa
 
 ## `covalent`
 
-Specifies covalent-processing information.
+Enables or disables covalent ligand processing.
 
 ```yaml
-covalent: ...
+covalent: true
 ```
 
 **Type:**
 
-`string`
+`boolean` (`true` or `false`)
 
 **Required:**
 
-No.
+No. Defaults to `false`.
 
 **Note:**
 
-`covalent` is present in the current XChem Align configuration schema to apply the a pseudo-covalent bond to appear in Fragalysis.
+When `covalent: true`, XChem Align looks for `LINK` records between the ligand and the protein and adds a pseudo-covalent bond so that it appears in Fragalysis.
 
 ---
 
