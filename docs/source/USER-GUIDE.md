@@ -378,8 +378,6 @@ then 2 crystals will be processed and given the names 1ABC and 5XYZ. The second 
 `random.txt` and any subdirectories are ignored.
 
 > **Note**: currently the ligand name in the PDB MUST be LIG, even if it is something different in the downloaded files.
-So, currently, the ligand in the PDB file must be renamed to LIG (do not rename it in the CIF file). We expect to remove
-this limitation soon.
 
 #### 2.3.2. Code Prefix
 
@@ -928,6 +926,61 @@ correctly. The action is either to remove the `panddas_missing_ok` property or t
 this:
 ```
 panddas_missing_ok: []
+```
+### Multiple 'LIG' ligands in one structure
+
+XChem tools will not work correctly if multiple molecules named `LIG` are encountered in the same structure file. You must use **ONLY ONE** `LIG` per structure and it **MUST** match its accompanying ligand cif file. Upstream of XCA refinement will fail; no MTZ files will be produced, and map information will not be written to the SoakDB database. If this happens, the following are examples of warnings you may encounter in your `config.yaml` terminal output:
+
+```yaml
+WARN: MTZ entry RefinementMTZ_latest for XXXXXXX not defined in SoakDB
+WARN: 100 PDB files were found, but only 4 had corresponding MTZ files
+```
+If you continue to aligner, this will cause a fatal error:
+
+```yaml
+ERROR: Unexpected fatal error occurred when running aligner
+joblib.externals.loky.process_executor._RemoteTraceback: 
+"""
+Traceback (most recent call last):
+  File "/dls/science/groups/i04-1/software/xchem-align/env_xchem_align/lib/python3.10/site-packages/joblib/externals/loky/process_executor.py", line 490, in _process_worker
+    r = call_item()
+  File "/dls/science/groups/i04-1/software/xchem-align/env_xchem_align/lib/python3.10/site-packages/joblib/externals/loky/process_executor.py", line 291, in __call__
+    return self.fn(*self.args, **self.kwargs)
+  File "/dls/science/groups/i04-1/software/xchem-align/env_xchem_align/lib/python3.10/site-packages/joblib/parallel.py", line 607, in __call__
+    return [func(*args, **kwargs) for func, args, kwargs in self.items]
+  File "/dls/science/groups/i04-1/software/xchem-align/env_xchem_align/lib/python3.10/site-packages/joblib/parallel.py", line 607, in <listcomp>
+    return [func(*args, **kwargs) for func, args, kwargs in self.items]
+  File "/dls/science/groups/i04-1/software/xchem-align/src/ligand_neighbourhood_alignment/update.py", line 84, in perform_all_alignments
+    reference_xmap = read_xmap_from_mtz(reference_xmap_path)
+  File "/dls/science/groups/i04-1/software/xchem-align/src/ligand_neighbourhood_alignment/map_alignment.py", line 573, in read_xmap_from_mtz
+    mtz = gemmi.read_mtz_file(str(mtz_path))
+RuntimeError: Failed to open None: No such file or directory: None
+"""
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/dls/science/groups/i04-1/software/xchem-align/src/xchemalign/aligner.py", line 896, in main
+    a.run()
+  File "/dls/science/groups/i04-1/software/xchem-align/src/xchemalign/aligner.py", line 262, in run
+    new_meta = self._perform_alignments(input_meta)
+  File "/dls/science/groups/i04-1/software/xchem-align/src/xchemalign/aligner.py", line 554, in _perform_alignments
+    updated_fs_model = update(
+  File "/dls/science/groups/i04-1/software/xchem-align/src/ligand_neighbourhood_alignment/update.py", line 596, in update
+    Parallel(verbose=100, n_jobs=-1)(f for f in fs)
+  File "/dls/science/groups/i04-1/software/xchem-align/env_xchem_align/lib/python3.10/site-packages/joblib/parallel.py", line 2072, in __call__
+    return output if self.return_generator else list(output)
+  File "/dls/science/groups/i04-1/software/xchem-align/env_xchem_align/lib/python3.10/site-packages/joblib/parallel.py", line 1682, in _get_outputs
+    yield from self._retrieve()
+  File "/dls/science/groups/i04-1/software/xchem-align/env_xchem_align/lib/python3.10/site-packages/joblib/parallel.py", line 1784, in _retrieve
+    self._raise_error_fast()
+  File "/dls/science/groups/i04-1/software/xchem-align/env_xchem_align/lib/python3.10/site-packages/joblib/parallel.py", line 1859, in _raise_error_fast
+    error_job.get_result(self.timeout)
+  File "/dls/science/groups/i04-1/software/xchem-align/env_xchem_align/lib/python3.10/site-packages/joblib/parallel.py", line 758, in get_result
+    return self._return_or_raise()
+  File "/dls/science/groups/i04-1/software/xchem-align/env_xchem_align/lib/python3.10/site-packages/joblib/parallel.py", line 773, in _return_or_raise
+    raise self._result
+RuntimeError: Failed to open None: No such file or directory: None
 ```
 
 ### Missing PanDDA event files warning when you have event maps
