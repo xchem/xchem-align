@@ -15,6 +15,7 @@ config.yaml
 ├── ref_datasets
 ├── statuses
 ├── panddas_missing_ok
+├── mtz_missing_ok
 ├── covalent
 └── inputs
     ├── dir
@@ -34,7 +35,7 @@ config.yaml
     ├── code_prefix
     ├── code_prefix_tooltip
     └── exclude
- 
+
 ```
 
 > **Note:** Some keywords are optional in the schema but are required for particular workflows. Where this occurs, it is noted below.
@@ -48,6 +49,7 @@ config.yaml
 | `ref_datasets`       | list of strings | No       | `[]`                         |
 | `statuses`           | list of strings | No       | `["4", "5", "6"]`            |
 | `panddas_missing_ok` | list of strings | No       | `[]`                         |
+| `mtz_missing_ok`     | list of strings | No       | `[]`                         |
 | `covalent`           | string          | No       | —                            |
 | `inputs`             | list of objects | Yes      | —                            |
 | `overrides`          | object          | No       | —                            |
@@ -243,6 +245,36 @@ When XChem Align identifies a ligand but cannot find a corresponding PanDDA even
 If the crystal is included in `panddas_missing_ok`, the missing event map is permitted.
 
 This option should therefore only be used for datasets where the absence of a PanDDA event map is intentional.
+
+---
+
+## `mtz_missing_ok`
+
+Specifies crystals from `model_building` inputs that are allowed to have no MTZ file.
+
+```yaml
+mtz_missing_ok: [Mpro-x0123,Mpro-x0456]
+```
+
+**Type:**
+
+`list[string]`
+
+**Required:**
+
+No.
+
+**Default:**
+
+```yaml
+[]
+```
+
+An MTZ file is missing if the `RefinementMTZ_latest` entry in SoakDB is empty or the file it names does not exist. Normally XChem Align reports this as an error and does not continue.
+
+If the crystal is included in `mtz_missing_ok`, only a warning is given and the crystal is processed without an MTZ file.
+
+This option does not apply to `manual` inputs, where MTZ files are optional.
 
 ---
 
@@ -661,6 +693,9 @@ statuses:
 
 panddas_missing_ok:
   - Mpro-x0123
+
+mtz_missing_ok:
+  - Mpro-x0456
 
 inputs:
   - dir: dls/labxchem/data/2020/lb18145-153
