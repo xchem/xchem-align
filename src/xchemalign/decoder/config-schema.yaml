@@ -36,6 +36,11 @@ properties:
     items:
       type: string
     minItems: 0
+  mtz_missing_ok:
+    type: array
+    items:
+      type: string
+    minItems: 0
   covalent:
     type: string
 

@@ -176,6 +176,7 @@ class Collator:
         self.target_name = utils.find_property(config, Constants.CONFIG_TARGET_NAME)
 
         self.panddas_missing_ok = utils.find_property(config, Constants.META_PANDDAS_MISSING_OK, default=[])
+        self.mtz_missing_ok = utils.find_property(config, Constants.CONFIG_MTZ_MISSING_OK, default=[])
 
         self.version_number = None
         self.version_dir = None
@@ -520,6 +521,7 @@ class Collator:
         extra_data = {}
 
         missing_pdbs = []
+        missing_mtzs = []
         for index, row in df.iterrows():
             count += 1
             xtal_name = row[Constants.SOAKDB_XTAL_NAME]
@@ -588,10 +590,18 @@ class Collator:
                             else:
                                 expanded_files.append(None)
                                 missing_files += 1
-                                self._log_warning("MTZ file for {} not found: {}".format(xtal_name, full_inputpath))
+                                self._report_missing_mtz(
+                                    xtal_name,
+                                    "MTZ file for {} not found: {}".format(xtal_name, full_inputpath),
+                                    missing_mtzs,
+                                )
                         else:
                             expanded_files.append(None)
-                            self._log_warning("MTZ entry {} for {} not defined in SoakDB".format(colname, xtal_name))
+                            self._report_missing_mtz(
+                                xtal_name,
+                                "MTZ entry {} for {} not defined in SoakDB".format(colname, xtal_name),
+                                missing_mtzs,
+                            )
 
                         colname = Constants.SOAKDB_COL_CIF
                         file = row[colname]
@@ -679,6 +689,23 @@ class Collator:
                 "PDB files for these crystals were missing. Add them to your inputs.exclude section: "
                 + ",".join(missing_pdbs)
             )
+        if missing_mtzs:
+            self.logger.warn(
+                "MTZ files for these crystals were missing. Fix this, or add them to your mtz_missing_ok section: "
+                + ",".join(missing_mtzs)
+            )
+
+    def _report_missing_mtz(self, xtal_name, msg, missing_mtzs):
+        """
+        A missing MTZ file is an error unless the crystal is listed in mtz_missing_ok.
+        """
+        if xtal_name in self.mtz_missing_ok:
+            self._log_warning(msg + ". This is OK as it's in the mtz_missing_ok list in the config file")
+        else:
+            self._log_error(
+                msg + ". Add this to the mtz_missing_ok list in your config.yaml file if you want to continue"
+            )
+            missing_mtzs.append(xtal_name)
 
     def _check_sequences(self, xtal_name, pdb_path, seq_dict, candidates):
         """

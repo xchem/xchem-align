@@ -282,7 +282,8 @@ ref_datasets:                                  # List of datasets with reference
   - Mpro-IBM0045                               # You generally want at least one for each major class of conformation
   - Mpro-IBM0175                               # Provide here the crystal ids as they appear in the model_building or reference directories
 
-panddas_missing_ok: [ Mpro-x0089, Mpro-x0211 ] # Optional. Crystals for which XCA should ignore that event maps are missing
+panddas_missing_ok: [ Mpro-x0089, Mpro-x0211 ]    # Crystals for which XCA should ignore that event maps are missing.
+mtz_missing_ok: [ Mpro-x0090 ]                    # Crystals that are allowed to have no MTZ file.
 
 inputs:                                        # The datasources to collate
 
@@ -319,6 +320,8 @@ inputs:                                        # The datasources to collate
 
 extra_files_dir: path/to/extra_files           # Optional. This directory is where your extra files are located. Defaults to extra_files in the current version directory
 ```
+Note that the `extra_files_dir`, `soakdb`, `exclude`, `panddas_missing_ok` and `mtz_missing_ok` items are optional, either
+having sensible default values or not necessarily needing values.
 
 Any datasets you specify in the `config.yaml`, including as references in `ref_datasets` must be found in one of the directories specified in `inputs`.
 
@@ -1163,7 +1166,24 @@ base_dir: /some/path/to/test-data/inputs_1  # The directory that inputs are rela
     panddas_missing_ok: [ Mpro-x0089 ]  # List the dataset names that are in your model building directory that you want to export refined models for but that do not have corresponding PanDDA maps
 ```
 
-### Multiple reference structures
+### Missing MTZ File Errors
+
+For `model_building` inputs every crystal must have an MTZ file. The collator reports an error, and will not
+continue, if the `RefinementMTZ_latest` entry in SoakDB is empty or the file it names does not exist.
+
+Fix the SoakDB entry or the file if you can. If the crystal really has no MTZ file then list it in
+`mtz_missing_ok`, and it will be processed without one:
+
+```yaml
+# config.yaml
+mtz_missing_ok:
+  - Mpro-x0090
+```
+
+To list no crystals either leave the property out or use `mtz_missing_ok: []`. This does not apply to `manual`
+inputs, where MTZ files remain optional.
+
+### Multiple Reference Structures
 
 You may have multiple reference datasets, for example because there are two major conformations that are present. This can be easily handled by adding multiple reference datasets in the config.
 

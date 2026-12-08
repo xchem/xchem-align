@@ -121,6 +121,8 @@ def test_mtz_missing_then_restored_supersedes(tmp_path):
     mtz = next((inputs / MODEL_BUILDING / MTZ_CHANGED).glob("Refine_*/*.mtz"))
     hidden = mtz.with_name(mtz.name + ".hidden")
     mtz.rename(hidden)
+    with open(version_dir / "config.yaml", "a") as f:
+        yaml.dump({Constants.CONFIG_MTZ_MISSING_OK: [MTZ_CHANGED]}, f)
 
     _run_collator(working_dir)
     files_1 = _read_meta(version_dir / "upload_1")[Constants.META_XTALS][MTZ_CHANGED][Constants.META_XTAL_FILES]
