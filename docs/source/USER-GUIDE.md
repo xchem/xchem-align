@@ -8,7 +8,7 @@ XChemAlign (XCA) is a small suite of tools for preparing PDB models for loading 
 * It assists efficient curation of auto-identified features, by running fast and on the minimal set of files in any given iteration.
 
 Beyond these technical functions, XCA’s greatest strength is its ability to facilitate the rapid and efficient sharing of vast amounts of data with collaborators. Running XCA for the first time can seem daunting as there are numerous interlocking parts that all need to be right at the same time for the full process to work. Using this user guide should make this process more streamlined. Outlined below are some key XCA concepts:
-- You need to tell XCA how various crystal forms pack the biologically relevant conformations - captured in a file called `assemblies.yaml`. 
+- You need to tell XCA how various crystal forms pack the biologically relevant conformations - captured in a file called `assemblies.yaml`.
 - You need to tell XCA where all the data files are, which things to actually align or ignore, what additional things should be called once it's been stacked together. This happens in a file called `config.yaml`.
 - XCA helps you with data versioning: which data are new, which are updates, which existing data are wrong and should be hidden.
 - XCA will flush out inconsistencies; as crystallographic data is infinitely diverse, things may go wrong in unexpected ways. Expect to deep-dive into your data! Chances are you may need help from experienced users (the XChem and OpenBind teams can always help via [Slack](https://xchem-workspace.slack.com/archives/C02RCMA6S0Z)).
@@ -113,11 +113,11 @@ working-directory / upload-current
 
 The `assemblies.yaml` file tells XChemAlign how the protein chains in your crystal structures are organised into biological assemblies and how those assemblies occur in each crystal form.
 
-This information is used by XChemAlign when aligning structures from different crystal forms. In particular, it allows XChemAlign to distinguish between the **biological assembly** of a protein and the **individual copies** of that assembly present in a crystal structure, relative to a **reference pdb**. 
+This information is used by XChemAlign when aligning structures from different crystal forms. In particular, it allows XChemAlign to distinguish between the **biological assembly** of a protein and the **individual copies** of that assembly present in a crystal structure, relative to a **reference pdb**.
 
 An `assemblies.yaml` file contains two sections with a number of fields:
 - `assemblies` — defines the **biological assembly or assemblies** present within the data to be aligned
-  - `reference` — a reference PDB structure 
+  - `reference` — a reference PDB structure
   - `biomol` — chain identifiers used within the biological assembly definition
   - `chains` — corresponding chain identifiers in the reference PDB structure
 - `crystalforms` — defines the **crystal forms** being processed, **specifying which assemblies occur in a specific space group**
@@ -142,7 +142,7 @@ crystalforms:
         assemblies:
             assembly_1:
                 assembly: monomer
-                chains: A 
+                chains: A
     crystalform_2:
         reference: model_2
         assemblies:
@@ -152,10 +152,10 @@ crystalforms:
 ```
 This `assemblies.yaml` describes the following:
 - `monomer` is the user-defined name given to the assembly containing chain `A` and has a reference structure `model_1`
-- `crystalform_1` is defined using the space group from reference structure `model_1`. It contains one `monomer` assembly, corresponding to `model_1` chain `A` 
-- `crystalform_2` is defined using the space group from reference structure `model_2`. It contains one `monomer` assembly, corresponding to `model_2` chain `A` 
+- `crystalform_1` is defined using the space group from reference structure `model_1`. It contains one `monomer` assembly, corresponding to `model_1` chain `A`
+- `crystalform_2` is defined using the space group from reference structure `model_2`. It contains one `monomer` assembly, corresponding to `model_2` chain `A`
 
-> **Note**: the names `monomer`, `crystalform_1`, `crystalform_2` and `assembly_1` are user-defined identifiers. `model_*` corresponds directly to a reference PDB file. They can be changed to appropriate names for your project. 
+> **Note**: the names `monomer`, `crystalform_1`, `crystalform_2` and `assembly_1` are user-defined identifiers. `model_*` corresponds directly to a reference PDB file. They can be changed to appropriate names for your project.
 
 For a comprehensive explanation of the assemblies YAML keywords see the [assemblies yaml keywords](assemblies-yaml-keywords.md) documentation.
 
@@ -201,7 +201,7 @@ crystalforms:
         assemblies:
             assembly_1:
                 assembly: monomer
-                chains: A 
+                chains: A
     crystalform_2:
         reference: model_2
         assemblies:
@@ -218,7 +218,7 @@ This `assemblies.yaml` describes the following:
 - `crystalform_1` is defined using the space group from reference structure `model_1`. It contains one `monomer` assembly, corresponding to `model_1` chain `A`
 - `crystalform_2` is defined using the space group from reference structure `model_2`. It contains two `monomer` assemblies, corresponding to `model_2` chains `A` and `B`
 
-Despite there being two assemblies in `crystalform_2`, only a **single assembly** is needed as XCA will map chains `A` and `B` in `crystalform_2` onto chain `A` from the reference assembly `monomer`. 
+Despite there being two assemblies in `crystalform_2`, only a **single assembly** is needed as XCA will map chains `A` and `B` in `crystalform_2` onto chain `A` from the reference assembly `monomer`.
 
 #### 2.2.4. Example 4
 This example YAML defines a protein that is a dimer with multiple crystal forms and assemblies. The first crystal form has a dimeric assembly consisting of two chains `A` and `B`. The second crystal form contains dimeric assemblies that are inhibited by a single chain from a neighbouring dimer, making a functional assembly consisting of three chains `A`, `B` and `C`. Here XCA can map crystal forms to **two assemblies**:
@@ -259,7 +259,7 @@ This `assemblies.yaml` describes the following:
 - `dimer` is the user-defined name given to the assembly containing two chains `A` and `B`, and has the reference structure `model_4`
 - `dimer_inhibited` is the user-defined name given to the assembly containing three chains `A`, `B` and `C`, using the reference structure `model_5`
 - `crystalform_1` is defined using the space group from reference structure `model_4`. It contains one `dimer` assembly, corresponding to `model_4` chains `A` and `B`
-- `crystalform_2` is defined using the space group from reference structure `model_5`. It contains one `dimer` assembly, corresponding to `model_5` chains `A` and `B`. It also contains two `dimer_inhibited` assemblies. Here, dimer `CD` is inhibited by chain `A` in dimer `AB`, so corresponds to `model_5` chains `C`, `D`, `A`. Dimer `EF` is inhibited by chain `B` in dimer `AB`, so corresponds to `model_5` chains `E`, `F`, `B`. 
+- `crystalform_2` is defined using the space group from reference structure `model_5`. It contains one `dimer` assembly, corresponding to `model_5` chains `A` and `B`. It also contains two `dimer_inhibited` assemblies. Here, dimer `CD` is inhibited by chain `A` in dimer `AB`, so corresponds to `model_5` chains `C`, `D`, `A`. Dimer `EF` is inhibited by chain `B` in dimer `AB`, so corresponds to `model_5` chains `E`, `F`, `B`.
 
 By using **two assemblies**, XCA will map assemblies independently allowing different assembly definitions to be represented within the same crystal form. In this example, the `dimer` and `dimer_inhibited` crystal form assemblies are mapped to their corresponding reference chains in `model_5` with two separate instances of the `dimer_inhibited` crystal form assembly, allowing XCA to account for different structural states or compositions within the same crystal form.
 
@@ -278,7 +278,7 @@ target_name: Mpro                              # The name of your target. If add
 
 base_dir: /                                    # All _inputs_ are relative to this directory. This is usually '/' (certainly at Diamond)
 
-ref_datasets:                                  # List of datasets with reference conformations; these get aligned to every canonical site 
+ref_datasets:                                  # List of datasets with reference conformations; these get aligned to every canonical site
   - Mpro-IBM0045                               # You generally want at least one for each major class of conformation
   - Mpro-IBM0175                               # Provide here the crystal ids as they appear in the model_building or reference directories
 
@@ -293,7 +293,7 @@ inputs:                                        # The datasources to collate
        type: model_building                    # "model_building" indicates this is Diamond XChem data
 
        code_prefix: m                          # prepend "m" to the code, e.g. mx0325a (instead of x0325a)  (ignored by XCA)
-       
+
        code_prefix_tooltip: MERS structures    # for fragalysis to display in the tooltip for short code (ignored by XCA)
 
        soakdb: processing/database/soakDBDataFile.sqlite  # Optional path to the soakdb database relative to 'dir'. Defaults to processing/database/soakDBDataFile.sqlite
@@ -304,7 +304,7 @@ inputs:                                        # The datasources to collate
 
        panddas_event_files:                    # List event csv tables written by pandda_inspect for all pandda runs. Path is relative to 'dir'
          - processing/analysis/panddas/analyses/pandda_inspect_events.csv  
-      
+
        sequences:                              # Use FASTA format files to define the protein sequences
         dir: processing/analysis/sequences     # Path is relative to 'dir'
         default: default.fa                    # This sequence will be used unless the crystal is defined as a variant
@@ -436,7 +436,7 @@ For each `type: model_building` section you must define the protein sequence inf
 This states that the sequence information is defined in FASTA format files. If all chains have the same sequence then
 you only need to define the `default` and that will be used for all. If some sequences are different of there are
 multiple chains (see below) then you will need to define and appropriate `variant` and state which crystals correspond
-to that variant. 
+to that variant.
 
 > **Note**: If you only have one sequence with no variants, all lines to do with variants should be deleted as opposed to left blank.
 
@@ -656,7 +656,7 @@ More information:
 
 [Fragalysis](https://fragalysis.readthedocs.io/en/latest/) is a powerful web-based interface used to easily visualise, analyse, and curate experimental and virtual fragment-screening data from inside your browser.
 
-There are two live versions of Fragalysis, **staging** and **production**. Staging is used for testing and is in constant development, therefore it may be buggier and/or have new features with respect to production which is the stable and public deployment. You should typically always test if your upload works first in staging. Once you have verified that the data has been uploaded correctly you can upload to production. 
+There are two live versions of Fragalysis, **staging** and **production**. Staging is used for testing and is in constant development, therefore it may be buggier and/or have new features with respect to production which is the stable and public deployment. You should typically always test if your upload works first in staging. Once you have verified that the data has been uploaded correctly you can upload to production.
 
 >**Note**: data in staging is **"at risk"** as we may have to wipe the data occassionally for development reasons. Please do not intend to use staging for long term data storage.
 
@@ -1080,7 +1080,7 @@ If you continue to aligner, this will cause a fatal error:
 
 ```yaml
 ERROR: Unexpected fatal error occurred when running aligner
-joblib.externals.loky.process_executor._RemoteTraceback: 
+joblib.externals.loky.process_executor._RemoteTraceback:
 """
 Traceback (most recent call last):
   File "/dls/science/groups/i04-1/software/xchem-align/env_xchem_align/lib/python3.10/site-packages/joblib/externals/loky/process_executor.py", line 490, in _process_worker
@@ -1163,7 +1163,7 @@ base_dir: /some/path/to/test-data/inputs_1  # The directory that inputs are rela
 ...
     panddas_event_files:  # The paths to the inspect tables of the PanDDAs used to model the bound state.
     - processing/analysis/panddas/analyses/pandda_inspect_events.csv  # Again these are relative to 'dir'.
-    panddas_missing_ok: [ Mpro-x0089 ]  # List the dataset names that are in your model building directory that you want to export refined models for but that do not have corresponding PanDDA maps
+panddas_missing_ok: [ Mpro-x0089 ]  # List the dataset names that are in your model building directory that you want to export refined models for but that do not have corresponding PanDDA maps
 ```
 
 ### Missing MTZ File Errors
