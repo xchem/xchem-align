@@ -67,6 +67,19 @@ def test_test_data_config_3():
     assert error == expected_error
 
 
+def test_config_with_mtz_missing_ok(tmp_path):
+    # Arrange
+    config = tmp_path / "config.yaml"
+    with open("test-data/config_1.yaml") as f:
+        config.write_text(f.read() + "\nmtz_missing_ok:\n  - Mpro-IBM0045\n")
+
+    # Act
+    error = decoder.validate_config_schema(str(config))
+
+    # Assert
+    assert error is None
+
+
 def test_test_data_config_with_overrides():
     # Arrange
     expected_error = None

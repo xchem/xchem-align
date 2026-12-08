@@ -102,6 +102,7 @@ class Constants:
     META_SMILES = "smiles"
     META_BINDING_EVENT = "ligand_binding_events"
     META_PANDDAS_MISSING_OK = "panddas_missing_ok"
+    CONFIG_MTZ_MISSING_OK = "mtz_missing_ok"
     META_PROT_MODEL = "model"
     META_PROT_CHAIN = "chain"
     META_PROT_RES = "res"
