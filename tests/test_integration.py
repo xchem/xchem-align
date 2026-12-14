@@ -45,7 +45,7 @@ def test_aligner_upload_1(constants, upload_1_dir):
     logger = a.logger
     utils.LOG = logger
 
-    num_errors, num_warnings = a.validate()
+    num_errors = a.validate()
 
     if num_errors:
         print("There are errors, cannot continue")
@@ -106,7 +106,7 @@ def test_aligner_upload_2(constants):
     logger = a.logger
     utils.LOG = logger
 
-    num_errors, num_warnings = a.validate()
+    num_errors = a.validate()
 
     if num_errors:
         print("There are errors, cannot continue")
