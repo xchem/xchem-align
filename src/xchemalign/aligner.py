@@ -982,28 +982,21 @@ def main():
     try:
         num_errors = a.validate()
 
+        if num_errors:
+            logger.error("There are errors, cannot continue")
+            exit(1)
+
         if not args.validate:
-            if num_errors:
-                logger.error("There are errors, cannot continue")
-                exit(1)
-            else:
-                _remove_previous_output(a, args.delete_existing)
-                t0 = time.time()
-                a.run()
-                t1 = time.time()
-                logger.info("Handled {} alignments in {} secs".format(a.num_alignments, round(t1 - t0)))
-                # write a summary of errors and warnings
-                logger.report()
-                logger.close()
-                if logger.logfilename:
-                    to_path = a.version_dir / ALIGNER_LOG_FILENAME
-                    print("copying log file", logger.logfilename, "to", to_path)
-                    f = shutil.copy2(logger.logfilename, to_path)
-                    if not f:
-                        print("Failed to copy log file {} to {}".format(logger.logfilename, to_path))
-    except SystemExit:
-        # deliberate exit, which must not be reported as a fatal error by the handlers below
-        raise
+            _remove_previous_output(a, args.delete_existing)
+            t0 = time.time()
+            a.run()
+            t1 = time.time()
+            logger.info("Handled {} alignments in {} secs".format(a.num_alignments, round(t1 - t0)))
+            # write a summary of errors and warnings
+            logger.report()
+            logger.close()
+            if logger.logfilename:
+                utils.copy_log_file(logger.logfilename, a.version_dir / ALIGNER_LOG_FILENAME)
     except MemoryError:
         tb = traceback.format_exc()
         if args.dir:
@@ -1020,7 +1013,8 @@ def main():
             + "\nWorking dir location: "
             + str(wd)
         )
-    except:
+        exit(1)
+    except Exception:
         # other uncaught exception
         tb = traceback.format_exc()
         if args.dir:
@@ -1035,6 +1029,7 @@ def main():
             + "\nWorking dir location: "
             + str(wd)
         )
+        exit(1)
 
 
 if __name__ == "__main__":

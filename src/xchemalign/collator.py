@@ -1657,26 +1657,22 @@ def main():
 
         meta = c.validate()
 
+        if meta is None or len(logger.errors) > 0:
+            logger.error("There are errors, cannot continue")
+            logger.report()
+            logger.close()
+            exit(1)
+
         if not args.validate:
-            if meta is None or len(logger.errors) > 0:
-                logger.error("There are errors, cannot continue")
-                logger.report()
-                logger.close()
-                exit(1)
-            else:
-                t0 = time.time()
-                c.run(meta)
-                t1 = time.time()
-                # write a summary of errors and warnings
-                logger.info("Handled {} crystals in {} secs".format(c.num_crystals, round(t1 - t0)))
-                logger.report()
-                logger.close()
-                if logger.logfilename:
-                    to_path = c.output_path / c.version_dir / "collator.log"
-                    print("copying log file", logger.logfilename, "to", to_path)
-                    f = shutil.copy2(logger.logfilename, to_path)
-                    if not f:
-                        print("Failed to copy log file {} to {}".format(logger.logfilename, to_path))
+            t0 = time.time()
+            c.run(meta)
+            t1 = time.time()
+            # write a summary of errors and warnings
+            logger.info("Handled {} crystals in {} secs".format(c.num_crystals, round(t1 - t0)))
+            logger.report()
+            logger.close()
+            if logger.logfilename:
+                utils.copy_log_file(logger.logfilename, c.output_path / c.version_dir / "collator.log")
 
     except Exception as err:
         # uncaught exception
@@ -1696,6 +1692,7 @@ def main():
                 "Unexpected fatal error occurred, most likely the configuration is wrong or collator was invoked "
                 + "incorrectly. Please send the command you ran and your current directory to the developers."
             )
+        exit(1)
 
 
 if __name__ == "__main__":
