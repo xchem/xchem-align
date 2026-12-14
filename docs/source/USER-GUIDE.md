@@ -559,6 +559,28 @@ Again, skip the `-d <your working directory>` bit if you are already in that dir
 
 >**Note**: the aligner can take an even longer time, please be patient.
 
+### Re-running the aligner
+
+The aligner needs a version directory with no aligner output in it. If the latest `upload_N` directory already contains
+output from an earlier run, including one that failed part way, the aligner lists it and asks whether to delete it:
+
+```text
+Delete these and run aligner? [y/N]
+```
+
+Answer `y` to delete the old output and run the aligner again. Any other answer stops the aligner without deleting
+anything. Only aligner output in the latest `upload_N` directory is deleted. The collator output, your `config.yaml` and
+`assemblies.yaml`, and earlier `upload_*` directories are kept, so there is no need to run the collator again.
+
+To delete the old output without being asked, use the `--delete-existing` option:
+
+```commandline
+python -m xchemalign.aligner -d <your working directory> --delete-existing
+```
+
+The option is required when there is no terminal to answer from, such as in a Slurm job. Without it the aligner stops
+with an error.
+
 ### 4.1 Using the Slurm cluster
 
 When aligning a large number of datasets (100+) at Diamond, the aligner job can fail with a `MemoryError`. To overcome this, `xchemalign.aligner` can be run on the Diamond Slurm cluster *Wilson* using a simple bash script.
@@ -606,6 +628,9 @@ source /dls/science/groups/i04-1/software/xchem-align-staging/act
 conda activate /dls/science/groups/i04-1/software/xchem-align-staging/env_xchem_align
 python -m xchemalign.aligner -d /path/to/your/working/directory
 ```
+
+A Slurm job cannot answer questions, so to re-run the aligner over its own earlier output add `--delete-existing`
+to the `python` line (see [Re-running the aligner](#re-running-the-aligner)).
 
 To save and quit Vim, press `:` then type `wq`. To quit without saving, use `:q!`.
 

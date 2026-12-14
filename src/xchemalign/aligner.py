@@ -12,6 +12,7 @@
 
 import argparse
 import os
+import sys
 import traceback
 import shutil
 import time
@@ -23,6 +24,7 @@ import gemmi
 from rich.traceback import install
 
 # Local alignment imports
+from ligand_neighbourhood_alignment import constants as lna_constants
 from ligand_neighbourhood_alignment import dt
 from ligand_neighbourhood_alignment import alignment_heirarchy as ah
 from ligand_neighbourhood_alignment.alignment_landmarks import dict_to_assembly_landmarks
@@ -47,6 +49,36 @@ from xchemalign.utils import Constants
 from xchemalign.pdb_xtal import PDBXtal
 
 install(show_locals=True)
+
+ALIGNER_TMP_FILENAME = "aligner_tmp.yaml"
+ALIGNER_LOG_FILENAME = "aligner.log"
+
+# Everything that aligner writes to a version dir. This is what gets deleted when aligner is re-run, so it must only
+# ever list aligner output, never anything written by collator or supplied by the user.
+ALIGNER_OUTPUT_NAMES = (
+    Constants.META_ALIGNED_FILES,
+    Constants.METADATA_ALIGN_FILENAME,
+    ALIGNER_TMP_FILENAME,
+    Constants.ASSEMBLIES_FILENAME,  # the copy in the version dir, not the user's one in upload-current
+    ALIGNER_LOG_FILENAME,
+    lna_constants.FS_MODEL_YAML_FILE_NAME,
+    lna_constants.ASSIGNED_XTALFORMS_YAML_FILE_NAME,
+    lna_constants.NEIGHBOURHOODS_YAML_FILE_NAME,
+    lna_constants.TRANSFORMS_YAML_FILE_NAME,
+    lna_constants.ALIGNABILITY_GRAPH_FILE_NAME,
+    lna_constants.CONNECTED_COMPONENTS_YAML_NAME,
+    lna_constants.CONFORMER_SITE_YAML_FILE,
+    lna_constants.CONFORMER_SITES_TRANSFORMS_YAML_FILE_NAME,
+    lna_constants.CANONICAL_SITE_YAML_FILE,
+    lna_constants.CANONICAL_SITES_TRANSFORMS_YAML_FILE_NAME,
+    lna_constants.XTALFORM_SITE_YAML_FILE,
+    lna_constants.REFERENCE_STRUCTURE_TRANSFORMS_YAML,
+    lna_constants.HIERARCHY_YAML,
+    lna_constants.BIOCHAIN_PRIORITIES_YAML,
+    lna_constants.ASSEMBLY_LANDMARKS_YAML,
+    lna_constants.ASSEMBLY_TRANSFORMS_YAML,
+    lna_constants.CHAIN_TO_ASSEMBLY_YAML,
+)
 
 
 def try_make(path):
@@ -156,7 +188,6 @@ class Aligner:
     def __init__(self, dir, debug=False):
         self.num_alignments = 0
         self.errors = []
-        self.warnings = []
 
         # TODO: if this command fails to set the directory, it tries
         # to log an error with a logger that's going to be initialised
@@ -218,25 +249,64 @@ class Aligner:
         self.logger.error(msg)
         self.errors.append(msg)
 
+    def _find_previous_output(self):
+        """
+        Find the output of a previous (complete or partial) aligner run in the current version dir.
+        The log file that is currently being written to is not considered to be previous output.
+
+        :return: list of paths
+        """
+        log_file = self.logger.logfilename
+        found = []
+        for name in ALIGNER_OUTPUT_NAMES:
+            path = self.version_dir / name
+            if not (path.exists() or path.is_symlink()):
+                continue
+            if log_file and path.exists() and Path(log_file).exists() and path.samefile(log_file):
+                continue
+            found.append(path)
+        return found
+
+    def _delete_previous_output(self, paths):
+        """
+        Delete the output of a previous aligner run. Symlinks are removed, their targets are left alone.
+
+        :param paths: paths as returned by _find_previous_output()
+        """
+        for path in paths:
+            self.logger.info("Deleting previous aligner output", path)
+            if path.is_dir() and not path.is_symlink():
+                shutil.rmtree(path)
+            else:
+                path.unlink()
+
     def validate(self):
         if not self.version_dir.exists():
             self._log_error("version dir {} does not exist".format(self.version_dir))
         elif not self.version_dir.is_dir():
             self._log_error("version dir {} is not a directory".format(self.version_dir))
         else:
-            output_meta_path = self.version_dir / Constants.METADATA_ALIGN_FILENAME
-            if output_meta_path.exists():
-                self._log_error(
-                    "aligner output {} already exists. You must run aligner on clean output from collator.".format(
-                        str(output_meta_path)
-                    )
-                )
+            previous_output = self._find_previous_output()
+            if previous_output:
+                # printed rather than logged so that it is not replayed at the end of the run, after it has been deleted
+                print("Previous aligner output exists and must be deleted before aligner is run:", file=sys.stderr)
+                for path in previous_output:
+                    print("  ", path, file=sys.stderr)
 
             p = self.metadata_file
             if not p.exists():
                 self._log_error("metadata file {} does not exist. Did the collator step run successfully?".format(p))
             if not p.is_file():
                 self._log_error("metadata file {} is not a file. Did the collator step run successfully?".format(p))
+            else:
+                collator_ver = utils.read_config_file(str(p)).get(Constants.META_DATA_FORMAT_VERSION)
+                if utils.DATA_FORMAT_VERSION != collator_ver:
+                    self._log_error(
+                        "Collator was run with a different data format version ({}). Current version is {}. "
+                        "You must re-run collator so that it uses this version".format(
+                            collator_ver, utils.DATA_FORMAT_VERSION
+                        )
+                    )
 
             p = self.assemblies_file
             if not p.exists():
@@ -244,21 +314,11 @@ class Aligner:
             elif not p.is_file():
                 self._log_error("assemblies.yaml file {} is not a file".format(p))
 
-        return len(self.errors), len(self.warnings)
+        return len(self.errors)
 
     def run(self):
         self.logger.info("Running aligner...")
         input_meta = utils.read_config_file(str(self.metadata_file))
-        collator_ver = input_meta.get(Constants.META_DATA_FORMAT_VERSION)
-        if utils.DATA_FORMAT_VERSION != collator_ver:
-            self._log_error(
-                "Collator was run with a different data format version ({}). Current version is {}. "
-                + "You must re-run collator so that it uses this version".format(
-                    collator_ver, utils.DATA_FORMAT_VERSION
-                )
-            )
-            exit(1)
-
         new_meta = self._perform_alignments(input_meta)
         self._write_output(input_meta, new_meta)
 
@@ -339,7 +399,7 @@ class Aligner:
             del aligner_dict[Constants.META_XTALS][_crystal_name][_aligned_files][_chain][_res][_alt]
 
         # remove this eventually
-        with open(self.version_dir / 'aligner_tmp.yaml', "w") as stream:
+        with open(self.version_dir / ALIGNER_TMP_FILENAME, "w") as stream:
             yaml.dump(aligner_dict, stream, sort_keys=False, default_flow_style=None)
 
         with open(self.version_dir / Constants.METADATA_ALIGN_FILENAME, "w") as stream:
@@ -360,7 +420,7 @@ class Aligner:
         # the datasource json
         # visits = meta[lna_constants.META_INPUT]
         crystals = meta[Constants.META_XTALS]
-        # Assert that
+        # Assert thatprevious_output
         if len(crystals) == 0:
             self.logger.error(f"Did not find any crystals in metadata file. Exiting.")
             raise Exception
@@ -863,6 +923,35 @@ class Aligner:
         return num_errors
 
 
+def _confirm_delete():
+    try:
+        answer = input("Delete these and run aligner? [y/N] ")
+    except (EOFError, KeyboardInterrupt):
+        print()
+        return False
+    return answer.strip().lower() in ("y", "yes")
+
+
+def _remove_previous_output(aligner, delete_existing):
+    """
+    Delete the output of a previous aligner run, if there is any, after getting permission to do so.
+    Exits if permission is not given.
+    """
+    paths = aligner._find_previous_output()
+    if not paths:
+        return
+    if not delete_existing:
+        if not sys.stdin.isatty():
+            aligner.logger.error(
+                "Previous aligner output exists. Re-run with the --delete-existing option to delete it and carry on."
+            )
+            exit(1)
+        if not _confirm_delete():
+            aligner.logger.error("Previous aligner output was not deleted, so aligner has not been run.")
+            exit(1)
+    aligner._delete_previous_output(paths)
+
+
 def main():
     parser = argparse.ArgumentParser(description="aligner")
 
@@ -871,27 +960,34 @@ def main():
     parser.add_argument("--log-level", type=int, default=0, help="Logging level")
     parser.add_argument("--validate", action="store_true", help="Only perform validation")
 
+    parser.add_argument(
+        "--delete-existing",
+        action="store_true",
+        help="Delete the output of a previous aligner run without asking",
+    )
+
     args = parser.parse_args()
 
     if args.dir:
         working_dir = Path(args.dir)
-        log_file = working_dir / "upload-current" / "aligner.log"
+        log_file = working_dir / "upload-current" / ALIGNER_LOG_FILENAME
     else:
         working_dir = Path.cwd()
-        log_file = working_dir / "aligner.log"
+        log_file = working_dir / ALIGNER_LOG_FILENAME
 
     logger = utils.create_singleton_logger(log_file, args.log_level)
 
     a = Aligner(args.dir)
 
     try:
-        num_errors, num_warnings = a.validate()
+        num_errors = a.validate()
 
         if not args.validate:
             if num_errors:
                 logger.error("There are errors, cannot continue")
                 exit(1)
             else:
+                _remove_previous_output(a, args.delete_existing)
                 t0 = time.time()
                 a.run()
                 t1 = time.time()
@@ -900,11 +996,14 @@ def main():
                 logger.report()
                 logger.close()
                 if logger.logfilename:
-                    to_path = a.version_dir / 'aligner.log'
+                    to_path = a.version_dir / ALIGNER_LOG_FILENAME
                     print("copying log file", logger.logfilename, "to", to_path)
                     f = shutil.copy2(logger.logfilename, to_path)
                     if not f:
                         print("Failed to copy log file {} to {}".format(logger.logfilename, to_path))
+    except SystemExit:
+        # deliberate exit, which must not be reported as a fatal error by the handlers below
+        raise
     except MemoryError:
         tb = traceback.format_exc()
         if args.dir:
