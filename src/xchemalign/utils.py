@@ -14,6 +14,7 @@ import atexit
 import datetime
 import hashlib
 import math
+import shutil
 import os
 from pathlib import Path
 import re
@@ -675,6 +676,21 @@ def check_data_format_version(ver_to_check):
         return 0
     else:
         return 1
+
+
+def copy_log_file(log_file, to_path):
+    """
+    Keep a copy of a log file.
+
+    :param log_file: The log file
+    :param to_path: Where to copy it to. This can be the log file itself, if run from inside that directory
+    """
+    to_path = Path(to_path)
+    if to_path.exists() and to_path.samefile(log_file):
+        return
+    print("copying log file", log_file, "to", to_path)
+    if not shutil.copy2(log_file, to_path):
+        print("Failed to copy log file {} to {}".format(log_file, to_path))
 
 
 def _verify_working_dir(working_dir):
